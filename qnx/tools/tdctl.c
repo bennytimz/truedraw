@@ -5,6 +5,7 @@
  *   tdctl sash open|closed              simulated cabinet sash
  *   tdctl plunger stuck|free            simulated plunger fault
  *   tdctl scale-fault none|dropout|drift [ug_per_s]   simulated load-cell fault
+ *   tdctl journal                       verify the controller journal chain; report an open order
  *   tdctl pan-load <ug>                 simulated foreign mass on the scale pan (0 = none)
  *   tdctl plant-reset                   reset the simulated world (keeps the kit)
  *   tdctl status                        controller + interlock + /dev/arm status
@@ -30,6 +31,7 @@
 #include "td_qnx.h"
 #include "td_sm.h"
 #include "td_arm_dev.h"
+#include "td_journal.h"
 #include "td_interlock.h"
 
 #define MS UINT64_C(1000000)
@@ -153,6 +155,13 @@ int main(int argc, char **argv)
         return plant_simple(TD_MSG_PLANT_RESET, &req, sizeof(req));
     }
     if (!strcmp(cmd, "status")) return cmd_status();
+    if (!strcmp(cmd, "journal")) {
+        td_journal_t j;
+        if (td_journal_scan(&j, TD_VAR "/journal/controller.jnl") != 0) { perror("journal"); return 1; }
+        printf("journal records=%" PRIu64 " chain_ok=%d bad_at=%" PRIu64 " open_order=%d order=%s last_state=%s\n", j.n_records, j.chain_ok,
+               j.bad_at, j.open_order, j.open_order ? j.order_id : "-", j.open_order ? j.last_state : "-");
+        return j.chain_ok ? 0 : 3;
+    }
     if (!strcmp(cmd, "wait") && argc >= 3) {
         uint64_t timeout = (argc > 3 ? strtoull(argv[3], NULL, 0) : 10000) * MS;
         uint64_t end = td_now_ns() + timeout;

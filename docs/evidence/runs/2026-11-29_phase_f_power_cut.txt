@@ -1,0 +1,33 @@
+# Power-cut test (tests/host/power_cut.sh): QEMU SIGKILLed mid-preparation, rebooted. Baked SECURE image, QNX 8.0.0 x86_64, QEMU 8.2.2 KVM. 2026-11-29
+# Limit: models loss of guest-unflushed data only (QEMU disk = host file); not a real disk's volatile cache or torn sectors.
+PASS PC-RECONSTITUTE-0 order ORD-PC-RECONSTITUTE-1795965731 reached RECONSTITUTE; QEMU SIGKILLed (pid 16522)
+    controller t_ns=3538815273 ev=journal_open path=/data/var/truedraw/journal/controller.jnl records=2 chain_ok=1 bad_at=0 open_order=1 order=ORD-PC-RECONSTITUTE-1795965731 last_state=RECONSTITUTE
+    controller state=QUARANTINE transitions=4 rejected=0 ticks=511 overruns=0 order=ORD-PC-RECONSTITUTE-1795965731 last="RECOVERY_RECONCILIATION->QUARANTINE preparation state uncertain or partial: quarantined"
+    interlock state=INHIBITED reasons=NONE permit_seq=0 arms=0 trips=0 permit_ok=0 permit_denied=0 identity_rejects=0
+    arm(plant) station=0 moving=0 plunger=0 syringe_ul=0 force_mn=0 sash_closed=1 motion_cmds=0 stop_cmds=0
+    journal records=6 chain_ok=1 bad_at=0 open_order=1 order=ORD-PC-RECONSTITUTE-1795965731 last_state=QUARANTINE
+PASS PC-RECONSTITUTE-a journal chain verified (or damage detected) after the cut
+PASS PC-RECONSTITUTE-b controller boots into QUARANTINE for ORD-PC-RECONSTITUTE-1795965731 (no resume)
+PASS PC-RECONSTITUTE-c no motion command after the reboot
+PASS PC-RECONSTITUTE-d operator ack closes the order; chain verifies (journal records=7 chain_ok=1 bad_at=0 open_order=0 order=- last_state=-)
+PASS PC-DRAW-0 order ORD-PC-DRAW-1795965761 reached DRAW; QEMU SIGKILLed (pid 16639)
+    controller t_ns=3627273627 ev=journal_open path=/data/var/truedraw/journal/controller.jnl records=11 chain_ok=1 bad_at=0 open_order=1 order=ORD-PC-DRAW-1795965761 last_state=DRAW
+    controller state=QUARANTINE transitions=4 rejected=0 ticks=522 overruns=1 order=ORD-PC-DRAW-1795965761 last="RECOVERY_RECONCILIATION->QUARANTINE preparation state uncertain or partial: quarantined"
+    interlock state=INHIBITED reasons=NONE permit_seq=0 arms=0 trips=0 permit_ok=0 permit_denied=0 identity_rejects=0
+    arm(plant) station=0 moving=0 plunger=0 syringe_ul=0 force_mn=0 sash_closed=1 motion_cmds=0 stop_cmds=0
+    journal records=15 chain_ok=1 bad_at=0 open_order=1 order=ORD-PC-DRAW-1795965761 last_state=QUARANTINE
+PASS PC-DRAW-a journal chain verified (or damage detected) after the cut
+PASS PC-DRAW-b controller boots into QUARANTINE for ORD-PC-DRAW-1795965761 (no resume)
+PASS PC-DRAW-c no motion command after the reboot
+PASS PC-DRAW-d operator ack closes the order; chain verifies (journal records=16 chain_ok=1 bad_at=0 open_order=0 order=- last_state=-)
+PASS PC-WEIGH-0 order ORD-PC-WEIGH-1795965798 reached WEIGH; QEMU SIGKILLed (pid 16760)
+    controller t_ns=4418389780 ev=journal_open path=/data/var/truedraw/journal/controller.jnl records=21 chain_ok=1 bad_at=0 open_order=1 order=ORD-PC-WEIGH-1795965798 last_state=WEIGH
+    controller state=QUARANTINE transitions=4 rejected=0 ticks=528 overruns=4 order=ORD-PC-WEIGH-1795965798 last="RECOVERY_RECONCILIATION->QUARANTINE preparation state uncertain or partial: quarantined"
+    interlock state=INHIBITED reasons=NONE permit_seq=0 arms=0 trips=0 permit_ok=0 permit_denied=0 identity_rejects=0
+    arm(plant) station=0 moving=0 plunger=0 syringe_ul=0 force_mn=0 sash_closed=1 motion_cmds=0 stop_cmds=0
+    journal records=25 chain_ok=1 bad_at=0 open_order=1 order=ORD-PC-WEIGH-1795965798 last_state=QUARANTINE
+PASS PC-WEIGH-a journal chain verified (or damage detected) after the cut
+PASS PC-WEIGH-b controller boots into QUARANTINE for ORD-PC-WEIGH-1795965798 (no resume)
+PASS PC-WEIGH-c no motion command after the reboot
+PASS PC-WEIGH-d operator ack closes the order; chain verifies (journal records=26 chain_ok=1 bad_at=0 open_order=0 order=- last_state=-)
+RESULT power_cut pass=15 fail=0

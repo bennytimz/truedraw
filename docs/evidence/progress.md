@@ -189,3 +189,17 @@ Append-only. One entry per gate: files changed, commands run, target used, test 
   - 10 ticks were ≥ 2 ms late.
   - The cause of the spikes is not yet identified (scale IPC during weighing is a candidate). Earlier, with fsync in the loop: 3 overruns in 877 ticks. Different workloads, so this is not a like-for-like comparison yet.
 - **Not done yet:** power-cut test on the target, replay export and certificate rendering, the Phase G console, `make judge`, F3/F9, README/safety case/timing report/codelab.
+
+## 2026-11-29 — Phase F part 2: power-cut test on the target ✅
+
+- New `tests/host/power_cut.sh` and `tdctl journal` (verifies the chain).
+- For each cut point the script boots the image, starts a real order, waits for the target state, then SIGKILLs QEMU with no shutdown and no sync, and reboots.
+- Result: 3 cut points (RECONSTITUTE, DRAW, WEIGH), **15/15 checks pass**. Each time:
+  - the chain verified;
+  - the controller booted into QUARANTINE for the interrupted order;
+  - zero motion commands reached the plant;
+  - the operator ack closed the order and the chain still verified.
+- Observed: 0, 1 and 4 controller overruns during the first ~10 s after boot, while the system is still starting. Not yet explained.
+- Limits:
+  - SIGKILLing QEMU only models loss of data the guest had not flushed. It does not model a physical disk's volatile cache or torn sectors.
+  - After the reboot the simulated plant starts empty. Reconciliation still quarantines, because the order was open in the journal.
