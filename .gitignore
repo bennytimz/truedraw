@@ -7,10 +7,14 @@ licenses/
 # QNX build outputs
 *.o
 build/
-qnx/image/output/
+qnx/image/vm/output/
 *.ifs
 *.img
 *.qcow2
 # Tooling
 node_modules/
 .DS_Store
+qnx/hello/hello
+# mkqnximage per-machine secrets (host keys, QTD key, shadow) — regenerate locally
+qnx/image/vm/local/misc_files/
+qnx/image/vm/local/ssh-ident
