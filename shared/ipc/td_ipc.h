@@ -138,6 +138,7 @@ typedef struct {
     uint32_t motion_cmds;       /* MOVE/PLUNGER commands accepted by the plant since reset */
     uint32_t stop_cmds;
     uint64_t t_ns;
+    int32_t  q1_mdeg, q2_mdeg;  /* simulated SCARA joint angles (millidegrees), see qnx/plant/plant.c */
 } td_arm_status_rep_t;
 
 typedef struct { td_hdr_t hdr; int32_t status; uint32_t reserved2; char drug[TD_BARCODE_LEN]; char diluent[TD_BARCODE_LEN]; } td_kit_rep_t;

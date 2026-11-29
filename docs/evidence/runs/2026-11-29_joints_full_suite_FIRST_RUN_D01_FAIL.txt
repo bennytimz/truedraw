@@ -1,0 +1,65 @@
+# FIRST full run after the same change: phase D FAILED (D-01/D-03/D-04: interlock tripped during RECONSTITUTE). Kept as evidence.
+# The host was busy at the time (npm install / tsc running). The trip reason was NOT captured (the suite's closing restart wiped the log).
+# NOT reproduced in: 2x phase D alone, 2x phase C+D with the bridge streaming, 1x phase D with 6 busy-loop processes saturating the host, and the full suite rerun on an idle host (docs/evidence/runs/2026-11-29_joints_full_suite.txt: all pass).
+# Fix to the test infrastructure: make test-target now prints the target logs on any failure, before the restart.
+td_start: plant, /dev/scale, rules, /dev/arm, interlock, controller (supervisor=slm) up (policy=1)
+PASS C-01 open /dev/scale read-only errno=0
+PASS C-02 name_open plant (fault-injection channel) errno=0
+PASS C-03 devctl READ returns fresh 25 g sample within noise set=0 devctl=0 flags=0x1 mass_ug=24999739
+PASS C-04 sample versioned and fresh (<100 ms old) version=1 age_ns=131951
+PASS C-05 driver sequence number increments prev=3 now=4
+PASS C-06 unknown devctl command rejected with ENOTTY ret=25
+PASS C-07 write() to the load cell rejected ret=-1 errno=30 (Read-only file system)
+PASS C-08 read() returns a text sample line "seq=5 mass_ug=25001609 age_ns=3206 flags=VALID fails=0 errno=0"
+PASS C-09 wrong protocol version rejected (EPROTO) errno=71
+PASS C-10 declared length != bytes sent rejected (EBADMSG) errno=77
+PASS C-11 unknown message type rejected (ENOSYS) errno=89
+PASS C-12 non-zero reserved field rejected (EBADMSG) errno=77
+PASS C-13 truncated message rejected (EBADMSG) errno=77
+PASS C-14 request to unresponsive plant times out (100 ms budget) errno=260 elapsed_ms=101
+PASS C-15 dropout: sample marked STALE (not VALID), errno ETIMEDOUT flags=0x2 last_error=260 mass_ug=25001609
+PASS C-16 dropout: FAULT after 3 consecutive failures; age keeps growing flags=0x6 fails=3 age_ms=254
+PASS C-17 recovery: next read VALID once plant answers flags=0x1 fails=0
+PASS C-18 drift fault visible in reading (driver alone cannot flag drift) mass_ug=25501372
+RESULT phase_c pass=18 fail=0
+PASS D-00a controller boots through SELF_TEST/HOMING to IDLE state=IDLE last="HOMING->IDLE arm at home, syringe empty"
+PASS D-00b interlock boots INHIBITED, never armed state=INHIBITED arms=0
+PASS D-00c no motion commands at boot drv_received=0 plant_motion=0
+PASS F1-01 rule engine rejects an INFANT IV ceftriaxone + lidocaine order on RULE-006 alone, citing the label rc=3 out=order=ORD-F1A order_hash=0xe212892e5a882248 verdict=FAIL findings=1 queued=1
+finding rule=RULE-006 ref=S1:WARNINGS-Lidocaine msg="LIDO-1 must not be used for IV ceftriaxone"
+
+PASS F1-02 controller logs RULE_CHECK rejection and returns to IDLE state=IDLE transitions=3->7 last="RULE_CHECK->IDLE ORDER REJECTED by rule engine: no motion"
+PASS F1-03 ZERO actuator commands reached /dev/arm or the plant drv_received 0->0 drv_forwarded 0->0 plant_motion 0->0
+PASS F1-04 interlock never armed for the rejected order arms 0->0 state=INHIBITED
+PASS F1-05 valid ceftriaxone/NaCl order passes the rule engine rc=0 out=order=ORD-0001 order_hash=0x021ceb1b3e422154 verdict=PASS findings=0 queued=1
+
+PASS F1-06 interlock's own barcode check refuses to arm: wrong diluent vial -> INHIBITED state=INHIBITED last="VERIFY_KIT->INHIBITED interlock refused: KIT (diluent does not match order)"
+PASS F1-07 ZERO actuator commands and no arming for the mismatched kit drv_received 0->0 plant_motion 0->0 arms 0->0
+PASS F1-08 operator acknowledgement returns the controller to IDLE rc=0 state=IDLE
+FAIL D-01 normal order runs VERIFY_KIT->RECONSTITUTE->DRAW->WEIGH->INDEPENDENT_CHECK->RELEASED rc=0 state=SAFE_STOP elapsed_ms=60001 last="RECONSTITUTE->SAFE_STOP interlock tripped"
+PASS D-02 interlock armed once; every motion command carried a valid permit and was forwarded arms +1 received +2 forwarded +2 denied +0
+FAIL D-03 simulated syringe holds the ordered 50 000 uL at the scale syringe_ul=0 station=1 (origin=simulated)
+FAIL D-04 after release the interlock is back to INHIBITED (approval consumed) state=TRIPPED
+PASS D-05 non-controller process cannot ask the interlock to arm r=-1 errno=1 (Operation not permitted)
+PASS D-06 non-rules process cannot forge a rule-engine PASS r=-1 errno=1 (Operation not permitted)
+PASS D-07 process other than /dev/arm driver cannot command the plant directly r=-1 errno=1 (Operation not permitted)
+PASS D-08 /dev/arm rejects a replayed permit with EPERM; nothing reaches the plant out=replay permit hash=021ceb1b3e422154 seq=1 devctl=1 (Operation not permitted) denied +1 plant_motion 2->2
+PASS D-09 interlock counted the identity rejections identity_rejects 0->2
+PASS D-11 kernel denies the operator tool (tdctl_t) any access to /dev/arm out=cat: /dev/arm: Operation not permitted
+
+PASS D-12 installed TrueDraw programs cannot be modified (system partition read-only) out=touch: '/system/truedraw/bin/.td_write_probe': Read-only file system
+ls: /system/truedraw/bin/.td_write_probe: No such file or directory
+
+PASS F2-01 ten-fold dose rejected by the dose-limit rule rc=3 out=order=ORD-F2 order_hash=0xe6109914438e5d87 verdict=FAIL findings=2 queued=1
+finding rule=RULE-008 ref=S1:DOSAGE-ADULTS-total-daily-dose msg="dose 10000 mg exceeds max total daily dose 4000 mg (adult)"
+finding rule=RULE-010 ref=S1:DIRECTIONS-IV-infusion-10-to-40-mg-per-mL msg="200.000 mg/mL > 40 mg/mL IV infusion range per label; direct IV injection not modelled"
+
+PASS F2-02 ZERO actuator commands for the ten-fold order drv_received 3->3 plant_motion 0->0 state=SAFE_STOP
+PASS R16-01 neonate requiring calcium-containing IV solutions rejected on RULE-016 alone, citing the label rc=3 out=order=ORD-NEO-CA order_hash=0xcb51cd6afa603f37 verdict=FAIL findings=1 queued=1
+finding rule=RULE-016 ref=S1:CONTRAINDICATIONS-Neonates-calcium-IV msg="neonate requiring calcium-containing IV solutions: contraindicated"
+
+PASS R16-02 ZERO actuator commands for the neonatal calcium order drv_received 3->3 plant_motion 0->0 state=SAFE_STOP
+PASS D-10 no invalid state transition was attempted during the run rejected=0 ticks=3804 overruns=34
+RESULT phase_d pass=24 fail=3
+make: *** [Makefile:105: test-target] Error 1
+rc=2

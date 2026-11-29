@@ -24,6 +24,22 @@
 
 /* SYNTHETIC simulation parameters */
 #define MOVE_NS              (300ull * 1000000ull)  /* station-to-station travel time */
+
+/* Simulated SCARA joint model (2 links in the horizontal plane; angles in millidegrees, 0 = +x axis, CCW positive).
+ * Link lengths L1 = 260 mm, L2 = 220 mm, base at the origin; station tool positions (x, y mm):
+ *   HOME (0, 320)  DILUENT (-230, 250)  DRUG (-110, 330)  SCALE (230, 270)
+ * Station joint angles are the inverse kinematics of those points (elbow fixed), computed offline and verified by
+ * forward kinematics to 0.01 mm. A move is a point-to-point move in JOINT space with a smoothstep profile over
+ * MOVE_NS. These are simulated values (origin "simulated"); console/src/twin/geometry.ts mirrors the constants and
+ * tests/host/test_geometry.py checks that the two copies agree. */
+#define ARM_L1_MM 260
+#define ARM_L2_MM 220
+static const int32_t STN_Q_MDEG[4][2] = {
+    { 46951, 96828 },   /* HOME    */
+    { 92252, 90301 },   /* DILUENT */
+    { 69248, 87495 },   /* DRUG    */
+    { 11404, 85086 },   /* SCALE   */
+};
 #define PLUNGER_MAX_RATE     5000                    /* uL/s */
 #define SYRINGE_CAPACITY_UL  60000                   /* 60 mL syringe */
 #define SYRINGE_TARE_UG      20000000ll              /* 20.000 g empty syringe */
@@ -55,8 +71,10 @@ static struct {
     uint32_t rng;
     /* arm */
     uint32_t station, target;
-    uint64_t move_end_ns;
+    uint64_t move_start_ns, move_end_ns;
     int      moving;
+    int32_t  q[2];            /* joint angles (mdeg) when not moving; the hold point if a move was stopped */
+    int32_t  q_from[2];       /* joint angles at the start of the current move */
     /* plunger */
     int      plunger_active, plunger_stuck;
     int32_t  plunger_remaining_ul;  /* signed: + draw, - expel */
@@ -84,6 +102,7 @@ static void reset_world(void)
 {
     P.station = P.target = TD_STN_HOME;
     P.moving = 0;
+    P.q[0] = P.q_from[0] = STN_Q_MDEG[TD_STN_HOME][0]; P.q[1] = P.q_from[1] = STN_Q_MDEG[TD_STN_HOME][1];
     P.plunger_active = 0;
     P.plunger_remaining_ul = 0;
     P.syringe_ul = 0;
@@ -94,10 +113,20 @@ static void reset_world(void)
     P.motion_cmds = P.stop_cmds = 0;
 }
 
+/* Joint angles at 'now': while moving, smoothstep from q_from to the target station's angles. */
+static void joints(uint64_t now, int32_t out[2])
+{
+    if (!P.moving) { out[0] = P.q[0]; out[1] = P.q[1]; return; }
+    int64_t f = now <= P.move_start_ns ? 0 : (int64_t)((now - P.move_start_ns) * 1000ull / MOVE_NS);   /* 0..1000 */
+    if (f > 1000) f = 1000;
+    int64_t s = f * f * (3000 - 2 * f) / 1000000;                                                       /* smoothstep, 0..1000 */
+    for (int i = 0; i < 2; i++) out[i] = (int32_t)(P.q_from[i] + (int64_t)(STN_Q_MDEG[P.target][i] - P.q_from[i]) * s / 1000);
+}
+
 /* Advance arm and plunger to 'now'. */
 static void advance(uint64_t now)
 {
-    if (P.moving && now >= P.move_end_ns) { P.moving = 0; P.station = P.target; }
+    if (P.moving && now >= P.move_end_ns) { P.moving = 0; P.station = P.target; P.q[0] = STN_Q_MDEG[P.target][0]; P.q[1] = STN_Q_MDEG[P.target][1]; }
     if (P.plunger_active) {
         uint64_t dt = now - P.plunger_last_ns;
         P.plunger_last_ns = now;
@@ -149,7 +178,10 @@ static int arm_cmd(const td_arm_cmd_req_t *c, uint64_t now, int from_interlock)
 {
     if (c->op == TD_ARM_STOP) {
         P.plunger_active = 0; P.plunger_remaining_ul = 0;
-        if (P.moving) { P.moving = 0; P.station = P.target; }   /* simplification: stop at nearest station */
+        if (P.moving) {
+            joints(now, P.q);                                   /* the arm stops where it is (joint angles hold) ... */
+            P.moving = 0; P.station = P.target;                 /* ... but `station` keeps its old simplification: the commanded target */
+        }
         P.stop_cmds++;
         return EOK;
     }
@@ -158,7 +190,9 @@ static int arm_cmd(const td_arm_cmd_req_t *c, uint64_t now, int from_interlock)
     if (c->op == TD_ARM_MOVE) {
         if (c->station >= TD_STN_COUNT) return EINVAL;
         P.target = c->station;
+        P.q_from[0] = P.q[0]; P.q_from[1] = P.q[1];
         P.moving = 1;
+        P.move_start_ns = now;
         P.move_end_ns = now + MOVE_NS;
         P.motion_cmds++;
         return EOK;
@@ -271,6 +305,7 @@ int main(int argc, char **argv)
             rep.syringe_ul = P.syringe_ul; rep.plunger_remaining_ul = P.plunger_remaining_ul;
             rep.force_mn = force_mn(); rep.sash_closed = (uint32_t)P.sash_closed;
             rep.motion_cmds = P.motion_cmds; rep.stop_cmds = P.stop_cmds; rep.t_ns = now;
+            { int32_t q[2]; joints(now, q); rep.q1_mdeg = q[0]; rep.q2_mdeg = q[1]; }
             MsgReply(rcvid, EOK, &rep, sizeof(rep));
             break;
         }

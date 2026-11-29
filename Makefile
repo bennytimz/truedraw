@@ -102,7 +102,7 @@ boot:
 	@grep -E "td_start" $(VMDIR)/output/qemu.out || true
 
 test-target:
-	ssh $(SSH_OPTS) -p $(SSH_PORT) $(TGT) 'sh $(TDIR)/bin/td_start.sh restart && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_c && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_d && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_e && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_f && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_ai && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_ilk_loss; rc=$$?; sh $(TDIR)/bin/td_start.sh restart >/dev/null; exit $$rc'
+	ssh $(SSH_OPTS) -p $(SSH_PORT) $(TGT) 'sh $(TDIR)/bin/td_start.sh restart && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_c && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_d && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_e && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_f && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_ai && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_ilk_loss; rc=$$?; if [ $$rc -ne 0 ]; then for f in interlock controller plant arm; do echo "== FAILURE LOG $$f (last 40 lines, before the restart wipes it)"; tail -n 40 /data/var/truedraw/log/$$f.log; done; fi; sh $(TDIR)/bin/td_start.sh restart >/dev/null; exit $$rc'
 
 target: image boot test-target
 

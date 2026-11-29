@@ -331,3 +331,15 @@ Append-only. One entry per gate: files changed, commands run, target used, test 
 ## 2026-11-29: Clean-clone `make judge` after supervision, QR and load fix ✅
 
 - A fresh clone of 35c0ce8 gives **OVERALL PASS, 145 checks**: F1–F9, CORE, ILK 10/10 and POWER 15/15 all pass, and the journal chain verifies. Host unit tests: interlock 46 (now 7 suites). Evidence: `runs/2026-11-29_judge_clean_clone_supervised.txt`.
+
+## 2026-11-29: Simulated SCARA joint model + kit in telemetry ✅ (for the 3D twin)
+
+- **Why:** the 3D twin must show only real telemetry, and the plant had no joint angles (only a station number). It now models a 2-link SCARA (L1 260 mm, L2 220 mm). The station joint angles are the inverse kinematics of fixed tool positions (verified by forward kinematics to 0.01 mm), and a move is a joint-space smoothstep over 300 ms. `ARM_STATUS` gained `q1_mdeg`, `q2_mdeg`. Telemetry also streams `plunger_stuck` (SIM TRUTH) and the kit barcodes read from the plant (`kit.drug`, `kit.diluent`).
+- **Limit stated in the code:** a STOP during a move holds the joint angles (the arm stops mid-travel), but `station` keeps its old simplification: the commanded target.
+- **Verified:** captured telemetry across a full order. The joints move smoothly and land exactly on the station values.
+- **Full suite:** all pass on an idle host (`runs/2026-11-29_joints_full_suite.txt`).
+- **ONE UNEXPLAINED FAILURE (kept as evidence, not hidden):** the first full run failed phase D (`..._FIRST_RUN_D01_FAIL.txt`). The interlock tripped during a normal order while `npm install` and `tsc` were running on the host.
+  - The trip reason was lost because the closing restart wipes the logs.
+  - It did not reproduce in 6 reruns, including one with the host CPU saturated by 6 busy loops.
+  - The test infrastructure now prints the target logs on any failure. If it recurs, we will have the reason.
+  - Until it is explained: do not run heavy host work while the cell is being tested or demoed.
