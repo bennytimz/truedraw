@@ -54,7 +54,7 @@ export default function Twin({ t, stale }: { t: Telemetry; stale: boolean }) {
     sceneRef.current = sc;
     const lost = (e: Event) => { e.preventDefault(); setErr("The graphics context was lost; switch to 2D and back to reload it."); };
     cv.addEventListener("webglcontextlost", lost);
-    let raf = 0, last = 0, visible = true, onScreen = true, frames = 0, tf = performance.now();
+    let raf = 0, last = 0, visible = true, onScreen = true, frames = 0, tf = performance.now(), beat = 0;
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
       if (now - last < 1000 / FPS_CAP - 1) return;
@@ -66,6 +66,7 @@ export default function Twin({ t, stale }: { t: Telemetry; stale: boolean }) {
       else sc.render(now, { q1: 46951, q2: 96828, syringeUl: 0, station: 0, moving: false, plungerActive: false, have: false });   // no data: arm drawn parked, never animated
       frames++;
       if (now - tf > 2000) { setFps(Math.round((frames * 1000) / (now - tf))); frames = 0; tf = now; }
+      if (now - beat > 4000) { beat = now; fetch("/api/view3d", { cache: "no-store" }).catch(() => undefined); }   // "3D is rendering" (see tools/bridge.py)
     };
     const run = () => { cancelAnimationFrame(raf); if (visible && onScreen && !document.hidden) { last = 0; raf = requestAnimationFrame(loop); } };
     const onVis = () => run();

@@ -135,18 +135,19 @@ static void f9(void)
 static void hostload(int n)
 {
     uint64_t t = 0, o = 0, h[8] = {0}, ms_max = 0;
+    uint32_t trips = 0;
     int rel = 0;
     for (int i = 0; i < n; i++) {
         char label[24];
         snprintf(label, sizeof(label), "hl%d-%04u", i, (unsigned)((td_now_ns() / 1000000ull) % 10000u));   /* unique order id per run */
         win_t w = window(label, NULL);
-        t += w.ticks; o += w.overruns; rel += w.released;
+        t += w.ticks; o += w.overruns; rel += w.released; trips += w.trips;
         for (int j = 0; j < 8; j++) h[j] += w.hist[j];
         if (w.ms > ms_max) ms_max = w.ms;
     }
-    printf("HOSTLOAD total windows=%d released=%d ticks=%" PRIu64 " overruns=%" PRIu64 " max_order_ms=%" PRIu64
+    printf("HOSTLOAD total windows=%d released=%d trips=%u ticks=%" PRIu64 " overruns=%" PRIu64 " max_order_ms=%" PRIu64
            " late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 "\n",
-           n, rel, t, o, ms_max, h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]);
+           n, rel, trips, t, o, ms_max, h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]);
 }
 
 int main(int argc, char **argv)

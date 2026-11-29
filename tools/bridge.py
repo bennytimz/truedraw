@@ -86,6 +86,8 @@ ACTIONS = {
 READONLY = False
 MAX_CLIENTS_READONLY = 8
 clients, clients_lock = {}, threading.Lock()   # stream queue -> viewer address
+view3d, view3d_lock = {}, threading.Lock()     # viewer address -> time of the last "3D is rendering" heartbeat
+VIEW3D_FRESH_S = 12
 _replay_cache = {"t": 0.0, "text": None, "err": None}
 _replay_lock = threading.Lock()
 
@@ -151,7 +153,7 @@ class H(BaseHTTPRequestHandler):
     server_version = "truedraw-bridge/1"
 
     def log_message(self, fmt, *a):
-        sys.stderr.write("bridge: " + fmt % a + "\n")
+        sys.stderr.write(f"bridge: {self.client_address[0]} " + fmt % a + "\n")
 
     def _common_headers(self):
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -175,7 +177,17 @@ class H(BaseHTTPRequestHandler):
             own = {self.server.server_address[0], "127.0.0.1", "::1"}
             # remote = connections that did not come from this machine itself (a phone arrives through the Windows
             # port forward, so it shows up as the Windows host address, not as loopback or WSL's own address)
-            return self._json({"readonly": READONLY, "viewers": len(addrs), "viewers_remote": sum(1 for a in addrs if a not in own)})
+            now = time.time()
+            with view3d_lock:
+                v3 = [a for a, t in view3d.items() if now - t < VIEW3D_FRESH_S]
+            return self._json({"readonly": READONLY, "viewers": len(addrs), "viewers_remote": sum(1 for a in addrs if a not in own),
+                               "viewers_3d": len(v3), "viewers_3d_remote": sum(1 for a in v3 if a not in own)})
+        if path == "/api/view3d":
+            # heartbeat sent by the 3D view only while its render loop is actually running (tab visible, canvas on screen);
+            # lets timing runs prove that 3D was really rendering. Carries no data.
+            with view3d_lock:
+                view3d[self.client_address[0]] = time.time()
+            return self._json({})
         if path == "/api/stream":
             with clients_lock:
                 if READONLY and len(clients) >= MAX_CLIENTS_READONLY:

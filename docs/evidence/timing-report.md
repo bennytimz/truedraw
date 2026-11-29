@@ -81,6 +81,26 @@ tools/demo_isolate.sh && $(tools/demo_isolate.sh --prefix) python3 tools/bridge.
 
 A browser running on Windows (outside WSL2) is outside the reach of `taskset` and `nice`. It was not measured here.
 
+## 3D twin: does rendering the 3D view disturb the 20 ms loop? (laptop, interleaved)
+
+Method: `tools/hostload.sh <mode> 8` = 8 normal orders to RELEASED per run (about 7,000 controller ticks), runs interleaved
+(baseline, console, console3d, edge3d, edge3d, console3d, console, baseline) so slow drift in the host affects every mode.
+Raw output: `docs/evidence/runs/2026-11-29_hostload_3d.txt`. "Overruns" is the controller's own counter of late wake-ups.
+
+| Mode | Run 1 overruns | Run 2 overruns | Ticks per run |
+|---|---|---|---|
+| baseline (nothing else) | 11 | 20 | ~6,940 |
+| 2D console, headless Chromium | 10 | 74 | ~6,950 |
+| 3D, headless Chromium, SOFTWARE WebGL (SwiftShader) | 133 | 143 (and 1 interlock trip) | 6,973 / 6,182 |
+| 3D, Windows Edge, GPU rendering | 12 | 6 | ~6,930 |
+
+What this says, without spin:
+- **3D does cause overruns on the laptop when WebGL runs in software**: about 7-13x the baseline here, with a long tail in the lateness histogram (hundreds of ticks 2 ms or more late). Software GL burns the CPU cores QEMU shares. This is the worst case, not what a laptop with a working GPU does.
+- **With GPU rendering (Edge) the 3D view was indistinguishable from baseline** in these two runs (12 and 6 against 11 and 20).
+- **One interlock trip happened in the second software-GL run** (7 of 8 orders released, trips=1). The interlock is designed to trip on a late controller, so this is the safety path working under CPU starvation, but it is a real failed order caused by host load. It is kept, not hidden.
+- **The 2D numbers are noisy**: 10 in one run, 74 in the other, with identical setup. Two runs per mode cannot separate that from real effect; do not read the 2D-vs-baseline gap as established.
+- Not covered by this table: the phone. See "Phone" below.
+
 ## Limits
 
 - Few windows: 3 or 4 per mode. These are observations, not statistics; no percentiles are claimed.

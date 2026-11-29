@@ -363,3 +363,5 @@ Append-only. One entry per gate: files changed, commands run, target used, test 
   - The headless Chromium used for them renders WebGL in SOFTWARE (SwiftShader), so the fps it reports is not a GPU figure.
 - **Phone layout fixed along the way:** the console was desktop-only. The header overflowed a phone screen and the 3D toggle was clipped. That is fixed with responsive CSS, and the canvas is now square on phones.
 - **Staleness on a phone:** the console compared the bridge's clock with the browser's. It now uses the browser's own arrival time, so a phone clock that is off by seconds no longer shows live data as STALE.
+
+- **3D vs loop overruns, laptop (2026-11-29):** interleaved 2 runs x 8 orders per mode, raw in `docs/evidence/runs/2026-11-29_hostload_3d.txt`, table in `timing-report.md`. Baseline 11/20 overruns; 2D 10/74; 3D software-GL 133/143 (one interlock trip, 7 of 8 released); 3D Edge with GPU 12/6. So: 3D in software rendering does disturb the loop; with a GPU it did not measurably. 2D result is noisy. Phone measurement NOT done yet (needs the phone open on the page).
