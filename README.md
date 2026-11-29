@@ -50,6 +50,7 @@ Every row is a test that runs on the QNX target (QEMU 8.2.2 + KVM, 2 vCPU, 1 GB)
 | — | Independent gravimetric software cross-check by the interlock (own tare, own gross); a foreign 2 g mass → FAIL → QUARANTINE | `runs/2026-11-29_full_suite_f1_f9.txt`, [`gravimetric-model.md`](docs/clinical/gravimetric-model.md) | G-01..05, G-10..13 | — |
 | — | `/dev/scale` and `/dev/arm` are QNX resource managers; the versioned IPC contract is enforced; a stale sensor is never presented as fresh | `runs/2026-11-29_phase_c_target_tests.txt` | C-01..18 | — |
 | — | Forged arm requests, forged PASSes, direct plant commands and replayed permits are refused (kernel-attested sender type) | `runs/2026-11-29_full_suite_f1_f9.txt` | D-05..09 | — |
+| — | The 20 ms loop seen by the QNX kernel trace: 100 expiries in 2 s, median period 20.000 ms, scheduling latency median 72 µs; tracing itself needs a policy ability | `docs/evidence/traces/2026-11-29_trace_analysis.txt` | codelab step 5 | — |
 | — | The journal is hash-chained and re-verified by an independent implementation (`tools/replay.py`), which also produces the certificates | `runs/…`, `build/judge/replay/` | G-20, F6-07 | — |
 
 Host unit tests (portable C core, run with `make test-host`): IPC 21, rules 73, state machine 106, interlock 42, journal 13, gravimetric 16, prescription parser 14. All pass.
@@ -88,7 +89,7 @@ Details: `docs/architecture/ipc-contracts.md`, [`docs/safety/safety-case.md`](do
 - **Clinical:** one record, S1 ceftriaxone, reviewed by the founder (a final-year pharmacy student) against the label. That is not clinical validation. Density is **ASSUMED** at 1.000 g/mL. The 2 % tolerance is an engineering threshold.
 - **Timing:** QEMU/KVM on a laptop under WSL2. This is behaviour in that environment, not a hard-real-time guarantee. See the timing report for spikes we have not yet explained.
 - **Security:** all services run as uid 0, isolated by security type. Root can still remount `/system` read-write.
-- **Not built yet:** the operator console is in progress (`tools/bridge.py` is done, telemetry is read-only and tested by TEL-01..06); the digital twin, kernel-trace evidence and a QR code on the certificate are not built.
+- **Built:** a five-screen operator console (`console/`, see its README) on live QNX telemetry through a read-only bridge (TEL-01..06). **Not built:** the 3D digital twin and a QR code on the certificate are not built.
 
 ## Build by hand
 

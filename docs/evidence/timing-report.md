@@ -53,6 +53,6 @@ With the bridge (`tools/bridge.py`), the console and a headless Chromium all run
 ## Limits
 
 - Few windows: 3 or 4 per mode. These are observations, not statistics; no percentiles are claimed.
-- Lateness is measured by the loop itself (`CLOCK_MONOTONIC` after wake-up). It has not been cross-checked with `tracelogger` yet.
+- Lateness is measured by the loop itself. A kernel-trace cross-check (2 s windows, `docs/codelab/step5-tracing.md`) agrees: median period 20.000 ms, expiries within about ±0.7 ms at baseline. Under flood, one 6.5 ms iteration shows the controller's message chain running slowly in priority order, with no gateway thread on that CPU. That is consistent with host vCPU contention.
 - The 1 ms tick bounds the resolution. A finer `ClockPeriod` has not been tried.
 - Nested virtualisation: Hyper-V (WSL2), then KVM, then QNX. Host load during the runs was not controlled beyond closing other applications.

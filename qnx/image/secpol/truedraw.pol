@@ -35,6 +35,7 @@ type tdctl_t;
 type td_test_t;
 type td_supervisor_t;
 type td_telemetry_t;
+type td_trace_t;
 
 # ---------------- Zone A ----------------
 
@@ -88,6 +89,10 @@ allow tdctl_t self:ability { prot_exec map_fixed channel_connect:devb_t,plant_t,
 # submit, fault hook) from td_telemetry_t, and it has no channel to /dev/arm or the rule engine.
 allow td_telemetry_t self:ability { prot_exec map_fixed channel_connect:plant_t,scale_resmgr_t,interlock_t,controller_t };
 
+# Kernel event tracing for evidence (tracelogger), started by hand from the root shell with on -T td_trace_t.
+# trace = TraceEvent(); it writes the .kev file to /data and reaches no TrueDraw service.
+allow td_trace_t self:ability { trace prot_exec map_fixed channel_connect:devb_t,slogger_t };
+
 # On-target test harness: observes every Zone A service, launches the operator tool and the gateway with their own types.
 allow td_test_t self:ability {
     spawn fork prot_exec map_fixed
@@ -99,7 +104,7 @@ allow td_test_t self:ability {
 # It may start each TrueDraw type but has NO channel_connect to /dev/arm or /dev/scale:
 # even an interactive root shell has no route to the actuator.
 allow user_root_t self:ability {
-    settypeid:plant_t,scale_resmgr_t,arm_resmgr_t,interlock_t,rules_t,controller_t,tdctl_t,gateway_t,td_test_t,td_supervisor_t,td_telemetry_t
+    settypeid:plant_t,scale_resmgr_t,arm_resmgr_t,interlock_t,rules_t,controller_t,tdctl_t,gateway_t,td_test_t,td_supervisor_t,td_telemetry_t,td_trace_t
 };
 
 # Ownership and permissions applied when the drivers call secpol_resmgr_attach() (uid layer, in addition to types).

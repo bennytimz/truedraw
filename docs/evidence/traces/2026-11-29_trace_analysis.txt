@@ -1,0 +1,16 @@
+# Kernel event traces (tracelogger -s 2, as td_trace_t) during DRAW on the baked secure image, QEMU/KVM. Decoded with traceprinter; analysed with tools/trace_loop.py.
+## baseline
+trace: draw.txt  process: controller (pid 729115) tid 1  cycles/s: 2496990906
+timer expiries: 100  complete iterations: 100  trace span: 1,980,175 µs
+period between expiries: min 19,322 µs  median 20,000 µs  max 20,805 µs
+ready -> running (scheduling latency): min 7 µs  median 72 µs  max 296 µs
+iteration (running -> nanosleep, incl. blocking IPC): min 43 µs  median 105 µs  max 1,238 µs
+messages sent per iteration (by receiver): arm_resmgr 1.0, interlock 0.2
+
+## gateway flood (2 threads, SCHED_RR 10) during DRAW
+trace: draw_flood.txt  process: controller (pid 729115) tid 1  cycles/s: 2496990906
+timer expiries: 99  complete iterations: 99  trace span: 1,960,003 µs
+period between expiries: min 15,799 µs  median 20,000 µs  max 24,201 µs
+ready -> running (scheduling latency): min 0 µs  median 11 µs  max 1,017 µs
+iteration (running -> nanosleep, incl. blocking IPC): min 43 µs  median 105 µs  max 6,520 µs
+messages sent per iteration (by receiver): arm_resmgr 1.0, interlock 0.2

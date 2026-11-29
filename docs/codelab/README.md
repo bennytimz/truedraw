@@ -108,4 +108,4 @@ The same holds after a simulated power cut (`tests/host/power_cut.sh`, 15/15).
 
 ## Step 5: kernel event tracing
 
-See `docs/codelab/step5-tracing.md`.
+This checks the 20 ms loop from the kernel's own events (`tracelogger` → `traceprinter` → `tools/trace_loop.py`), including the security-policy ability tracing needs. See [`step5-tracing.md`](step5-tracing.md).
