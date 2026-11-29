@@ -29,3 +29,33 @@ Append-only. One entry per gate: files changed, commands run, target used, test 
 - Boot to `Startup complete`: **5.6 s** (KVM) vs ~1–2 min (TCG).
 - Re-test of the TCG CPU workaround: guest CPUID under KVM shows `avx2=1 bmi1=1 bmi2=1 adx=1 sha=1 avx512f=1`; stock sshd starts (no memory fault); `sshd -t` OK; `make test-target` → `RESULT phase_c pass=18 fail=0` ×3. **Workaround not needed under KVM.**
 - Persistence: `scripts/host/setup-wsl-kvm.sh` (adds `[boot] command` to `/etc/wsl.conf`: `modprobe kvm_intel; chown root:kvm /dev/kvm; chmod 0660 /dev/kvm`). Needs root — **not yet applied/verified across a WSL restart**.
+
+## 2026-11-29 — Phase D gate — controller, plant, `/dev/arm`, interlock, rules; F1 passes on QNX ✅
+
+- **Files:** `core/td_{order,druglib,rules,sm,interlock}.{h,c}`, `tests/unit/test_{rules,sm,interlock}.c`, `data/druglib.txt`, `data/orders/*.txt`, `shared/ipc/td_ipc.{h,c}` (Phase D messages), `shared/ipc/td_arm_dev.h`, `qnx/lib/td_server.{h,c}`, `qnx/plant/plant.c` (arm, plunger, vials, sash, syringe mass), `qnx/drivers/arm/arm_resmgr.c`, `qnx/interlock/interlock.c`, `qnx/rules/rules.c`, `qnx/controller/controller.c`, `qnx/tools/tdctl.c`, `qnx/tools/td_start.sh`, `tests/target/test_phase_d.c`, `Makefile`, `docs/clinical/sources.md`, `docs/evidence/qnx-feature-matrix.md`.
+- **Commands:** `make test-host` → `test_td_ipc 21/0`, `test_rules 40/0`, `test_sm 106/0`, `test_interlock 34/0` (gcc, ASan+UBSan). `source ~/qnx800/qnxsdp-env.sh && make test-target` → `RESULT phase_c pass=18 fail=0`, `RESULT phase_d pass=23 fail=0`; then 3 more clean restarts, all `18/0` and `23/0`.
+- **Target:** QNX 8.0.0 x86_64, QEMU 8.2.2, KVM (`-cpu host`, nested under WSL2/Hyper-V), 2 vCPU, 1 GB.
+- **Evidence:** `docs/evidence/runs/2026-11-29_phase_d_target_tests.txt`, `docs/evidence/runs/2026-11-29_phase_d_service_logs.txt`.
+- **F1 (Lidocaine Test), two layers, both on QNX:**
+  - F1-01…04 — order layer. An IV ceftriaxone order with LIDO-1 as diluent fails RULE-006 citing `S1:WARNINGS-Lidocaine`. The controller goes RULE_CHECK → IDLE. `/dev/arm` received 0 commands, forwarded 0, plant motion 0; the interlock never armed.
+  - F1-05…08 — kit layer. A valid NaCl 0.9% order is loaded with a lidocaine vial. The interlock's own barcode read refuses to arm (`KIT: diluent does not match order`), so the controller goes to INHIBITED. 0 actuator commands. The operator ack is logged.
+- **Normal path (D-01…04):** the full sequence reaches RELEASED in about 15.8 s.
+  - 8 motion commands, every one permit-checked and forwarded.
+  - The simulated syringe holds 50 000 µL.
+  - The interlock's mass cross-check passed: expected 70.000 g, measured 69.998 g, tolerance 1.000 g.
+  - Approval consumed; interlock back to INHIBITED.
+- **Bypass attempts (D-05…09):** all denied with EPERM.
+  - A non-controller ARM_REQUEST.
+  - A forged rule PASS from a non-rules process.
+  - A direct plant ARM_CMD from a non-driver process.
+  - A replay of the released order's permit through `/dev/arm`: plant motion unchanged.
+- **F2:** a ten-fold dose fails RULE-008 (and RULE-010), with 0 actuator commands.
+- **Found while writing the docs:** none of the five S1 quotes was wrong. The 10–40 mg/mL sentence contains a zero-width non-joiner, which hides it from naive grep (noted in `sources.md`).
+- **Unverified / limits:**
+  - Sender identity is the `/proc/<pid>/exefile` basename, which is spoofable. Real enforcement is Phase E (security policy).
+  - No policy loaded (`secpol_perms_set=0`).
+  - Interlock trip paths (sash, stale heartbeat or scale, mass fail), SAFE_STOP / RECOVERY / QUARANTINE, stuck plunger and interlock-unreachable are host-tested or coded but **not yet exercised on target**. These are Phase E fault tests.
+  - The mass cross-check shares the scale sensor and the ASSUMED density with the plant, so it is a software cross-check, not independent physical verification.
+  - Loop timing has not been measured (only an overrun count of 0 in 908 ticks, KVM).
+  - Clinical record `UNREVIEWED`.
+  - Re-submitting an identical order yields the same order hash. Order IDs must be unique (not yet enforced).

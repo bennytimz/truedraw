@@ -14,6 +14,25 @@ size_t td_req_size(uint16_t type)
     case TD_MSG_SCALE_READ: return sizeof(td_scale_read_req_t);
     case TD_MSG_SET_LOAD:   return sizeof(td_set_load_req_t);
     case TD_MSG_SET_FAULT:  return sizeof(td_set_fault_req_t);
+    case TD_MSG_ARM_CMD:    return sizeof(td_arm_cmd_req_t);
+    case TD_MSG_ARM_STATUS:
+    case TD_MSG_KIT_READ:
+    case TD_MSG_PLANT_RESET:
+    case TD_MSG_NEXT_ORDER:
+    case TD_MSG_ILK_STATUS:
+    case TD_MSG_CTRL_STATUS: return sizeof(td_simple_req_t);
+    case TD_MSG_LOAD_KIT:   return sizeof(td_load_kit_req_t);
+    case TD_MSG_SET_SASH:   return sizeof(td_set_sash_req_t);
+    case TD_MSG_SET_PLUNGER_FAULT: return sizeof(td_set_plunger_fault_req_t);
+    case TD_MSG_SUBMIT_ORDER: return sizeof(td_submit_order_req_t);
+    case TD_MSG_RULE_RESULT:  return sizeof(td_rule_result_req_t);
+    case TD_MSG_ARM_REQUEST:
+    case TD_MSG_DISARM:
+    case TD_MSG_VERIFY_MASS:  return sizeof(td_order_hash_req_t);
+    case TD_MSG_HEARTBEAT:    return sizeof(td_heartbeat_req_t);
+    case TD_MSG_PERMIT_CHECK: return sizeof(td_permit_req_t);
+    case TD_MSG_ILK_RESET:    return sizeof(td_ilk_reset_req_t);
+    case TD_MSG_CTRL_ACK:     return sizeof(td_ctrl_ack_req_t);
     default:                return 0;
     }
 }
@@ -23,7 +42,26 @@ size_t td_rep_size(uint16_t req_type)
     switch (req_type) {
     case TD_MSG_SCALE_READ: return sizeof(td_scale_read_rep_t);
     case TD_MSG_SET_LOAD:
-    case TD_MSG_SET_FAULT:  return sizeof(td_ack_rep_t);
+    case TD_MSG_SET_FAULT:
+    case TD_MSG_ARM_CMD:
+    case TD_MSG_LOAD_KIT:
+    case TD_MSG_SET_SASH:
+    case TD_MSG_PLANT_RESET:
+    case TD_MSG_SET_PLUNGER_FAULT:
+    case TD_MSG_RULE_RESULT:
+    case TD_MSG_CTRL_ACK:   return sizeof(td_ack_rep_t);
+    case TD_MSG_ARM_STATUS: return sizeof(td_arm_status_rep_t);
+    case TD_MSG_KIT_READ:   return sizeof(td_kit_rep_t);
+    case TD_MSG_SUBMIT_ORDER: return sizeof(td_submit_order_rep_t);
+    case TD_MSG_NEXT_ORDER:   return sizeof(td_next_order_rep_t);
+    case TD_MSG_ARM_REQUEST:
+    case TD_MSG_HEARTBEAT:
+    case TD_MSG_PERMIT_CHECK:
+    case TD_MSG_ILK_STATUS:
+    case TD_MSG_ILK_RESET:
+    case TD_MSG_DISARM:     return sizeof(td_ilk_rep_t);
+    case TD_MSG_VERIFY_MASS: return sizeof(td_verify_mass_rep_t);
+    case TD_MSG_CTRL_STATUS: return sizeof(td_ctrl_status_rep_t);
     default:                return 0;
     }
 }

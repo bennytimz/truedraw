@@ -18,18 +18,46 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "td_order.h"
+#include "td_rules.h"
 
 #define TD_IPC_VERSION   1u
 #define TD_MSG_BASE      0x1000u   /* > _IO_MAX (0x1FF) */
 #define TD_REPLY_BIT     0x8000u
 
-/* Name registered by the plant with name_attach(): /dev/name/local/truedraw_plant */
+/* Names registered with name_attach(): /dev/name/local/<name> */
 #define TD_PLANT_NAME    "truedraw_plant"
+#define TD_RULES_NAME    "truedraw_rules"
+#define TD_ILK_NAME      "truedraw_interlock"
+#define TD_CTRL_NAME     "truedraw_controller"
 
 typedef enum {
     TD_MSG_SCALE_READ = TD_MSG_BASE + 0x01, /* scale driver -> plant: sample the load cell   */
     TD_MSG_SET_LOAD   = TD_MSG_BASE + 0x02, /* test/fault hook -> plant: set true pan mass   */
     TD_MSG_SET_FAULT  = TD_MSG_BASE + 0x03, /* test/fault hook -> plant: inject scale fault  */
+    /* plant: arm, kit, sash (Phase D) */
+    TD_MSG_ARM_CMD    = TD_MSG_BASE + 0x04, /* arm driver (or interlock: STOP only) -> plant   */
+    TD_MSG_ARM_STATUS = TD_MSG_BASE + 0x05, /* anyone -> plant: arm/plunger/sash/syringe     */
+    TD_MSG_KIT_READ   = TD_MSG_BASE + 0x06, /* interlock -> plant: identity-station barcodes */
+    TD_MSG_LOAD_KIT   = TD_MSG_BASE + 0x07, /* operator/test -> plant: put vials in the cell */
+    TD_MSG_SET_SASH   = TD_MSG_BASE + 0x08, /* operator/test -> plant: open/close sash       */
+    TD_MSG_PLANT_RESET= TD_MSG_BASE + 0x09, /* test -> plant: empty syringe, arm home        */
+    TD_MSG_SET_PLUNGER_FAULT = TD_MSG_BASE + 0x0A, /* test -> plant: stuck plunger on/off    */
+    /* rule engine */
+    TD_MSG_SUBMIT_ORDER = TD_MSG_BASE + 0x20, /* order tool -> rules                         */
+    TD_MSG_NEXT_ORDER   = TD_MSG_BASE + 0x21, /* controller -> rules: pop next evaluated order */
+    /* interlock */
+    TD_MSG_RULE_RESULT  = TD_MSG_BASE + 0x30, /* rules -> interlock (only the rules process)  */
+    TD_MSG_ARM_REQUEST  = TD_MSG_BASE + 0x31, /* controller -> interlock                     */
+    TD_MSG_HEARTBEAT    = TD_MSG_BASE + 0x32, /* controller -> interlock                     */
+    TD_MSG_PERMIT_CHECK = TD_MSG_BASE + 0x33, /* arm driver -> interlock (only /dev/arm)      */
+    TD_MSG_ILK_STATUS   = TD_MSG_BASE + 0x34, /* anyone -> interlock                         */
+    TD_MSG_ILK_RESET    = TD_MSG_BASE + 0x35, /* operator tool -> interlock                  */
+    TD_MSG_DISARM       = TD_MSG_BASE + 0x36, /* controller -> interlock: preparation ended   */
+    TD_MSG_VERIFY_MASS  = TD_MSG_BASE + 0x37, /* controller -> interlock: independent check   */
+    /* controller */
+    TD_MSG_CTRL_STATUS  = TD_MSG_BASE + 0x40, /* anyone -> controller                        */
+    TD_MSG_CTRL_ACK     = TD_MSG_BASE + 0x41, /* operator tool -> controller: clear INHIBITED/QUARANTINE */
 } td_msg_type_t;
 
 typedef struct {
@@ -71,6 +99,94 @@ typedef struct {
 } td_set_fault_req_t;
 
 typedef struct { td_hdr_t hdr; int32_t status; uint32_t reserved2; } td_ack_rep_t;
+
+/* ---------------- plant: arm, kit, sash ---------------- */
+typedef enum { TD_STN_HOME = 0, TD_STN_DILUENT = 1, TD_STN_DRUG = 2, TD_STN_SCALE = 3, TD_STN_COUNT } td_station_t;
+typedef enum { TD_ARM_STOP = 0, TD_ARM_MOVE = 1, TD_ARM_PLUNGER = 2 } td_arm_op_t;
+#define TD_BARCODE_LEN 48
+
+typedef struct {
+    td_hdr_t hdr;
+    uint32_t op;            /* td_arm_op_t */
+    uint32_t station;       /* MOVE target */
+    int32_t  delta_ul;      /* PLUNGER: + draw into syringe, - expel */
+    int32_t  rate_ul_s;     /* PLUNGER: > 0 */
+} td_arm_cmd_req_t;
+
+typedef struct { td_hdr_t hdr; } td_simple_req_t;     /* header-only requests */
+
+typedef struct {
+    td_hdr_t hdr;
+    int32_t  status;
+    uint32_t station;           /* current station (valid when !moving) */
+    uint32_t target_station;
+    uint32_t moving;            /* arm travelling */
+    uint32_t plunger_active;    /* plunger moving */
+    uint32_t plunger_stuck;     /* fault injected (sim truth; drivers must infer from force/progress) */
+    int32_t  syringe_ul;        /* fluid in syringe */
+    int32_t  plunger_remaining_ul;
+    int32_t  force_mn;          /* plunger force, millinewtons */
+    uint32_t sash_closed;
+    uint32_t motion_cmds;       /* MOVE/PLUNGER commands accepted by the plant since reset */
+    uint32_t stop_cmds;
+    uint64_t t_ns;
+} td_arm_status_rep_t;
+
+typedef struct { td_hdr_t hdr; int32_t status; uint32_t reserved2; char drug[TD_BARCODE_LEN]; char diluent[TD_BARCODE_LEN]; } td_kit_rep_t;
+typedef struct { td_hdr_t hdr; char drug[TD_BARCODE_LEN]; char diluent[TD_BARCODE_LEN]; } td_load_kit_req_t;
+typedef struct { td_hdr_t hdr; uint32_t closed; uint32_t reserved2; } td_set_sash_req_t;
+typedef struct { td_hdr_t hdr; uint32_t stuck; uint32_t reserved2; } td_set_plunger_fault_req_t;
+
+/* ---------------- rule engine ---------------- */
+typedef struct { td_hdr_t hdr; td_order_t order; } td_submit_order_req_t;
+typedef struct { td_hdr_t hdr; int32_t status; uint32_t reserved2; td_rule_result_t result; } td_submit_order_rep_t;
+typedef struct {
+    td_hdr_t hdr;
+    int32_t  status;
+    uint32_t has_order;
+    int32_t  recon_volume_ul;   /* from the drug library for this product/route (0 = not applicable) */
+    uint32_t reserved3;
+    td_order_t order;
+    td_rule_result_t result;
+} td_next_order_rep_t;
+
+/* ---------------- interlock ---------------- */
+typedef struct { td_hdr_t hdr; td_order_t order; uint64_t order_hash; uint32_t verdict; uint32_t reserved2; } td_rule_result_req_t;
+typedef struct { td_hdr_t hdr; uint64_t order_hash; } td_order_hash_req_t;        /* ARM_REQUEST, DISARM, VERIFY_MASS */
+typedef struct { td_hdr_t hdr; uint32_t ctrl_state; uint32_t reserved2; } td_heartbeat_req_t;
+typedef struct { td_hdr_t hdr; uint64_t order_hash; uint32_t permit_seq; uint32_t reserved2; } td_permit_req_t;
+typedef struct { td_hdr_t hdr; char operator_id[TD_ID_LEN]; } td_ilk_reset_req_t;
+typedef struct {
+    td_hdr_t hdr;
+    int32_t  status;
+    uint32_t ilk_state;         /* td_ilk_state_t */
+    uint32_t reasons;           /* blockers / trip reasons / permit-denial reasons (TD_ILK_R_*) */
+    uint32_t permit_seq;
+    uint64_t order_hash;
+    uint64_t permit_expiry_ns;
+    uint64_t n_arms, n_trips, n_permit_ok, n_permit_denied, n_identity_rejects;
+    char     detail[64];
+} td_ilk_rep_t;                 /* reply to ARM_REQUEST, HEARTBEAT, PERMIT_CHECK, ILK_STATUS, ILK_RESET, DISARM */
+typedef struct {
+    td_hdr_t hdr;
+    int32_t  status;
+    uint32_t pass;
+    int64_t  expected_ug, measured_ug, tolerance_ug;
+    uint32_t scale_flags;
+    uint32_t reserved2;
+} td_verify_mass_rep_t;
+
+/* ---------------- controller ---------------- */
+typedef struct {
+    td_hdr_t hdr;
+    int32_t  status;
+    uint32_t state;             /* td_state_t */
+    uint64_t n_transitions, n_rejected_transitions, n_ticks, n_overruns;
+    uint64_t order_hash;
+    char     order_id[TD_ID_LEN];
+    char     last_event[96];
+} td_ctrl_status_rep_t;
+typedef struct { td_hdr_t hdr; char operator_id[TD_ID_LEN]; } td_ctrl_ack_req_t;
 
 /* Validation results (also mapped to errno values by td_err_to_errno). */
 typedef enum {

@@ -10,22 +10,25 @@ HOST_CFLAGS ?= -std=c11 -Wall -Wextra -Werror -O2 -g -fsanitize=address,undefine
 QCC         ?= qcc
 QCFLAGS     ?= -Vgcc_ntox86_64 -std=gnu11 -Wall -Wextra -Werror -O2 -g
 
-INC      := -Ishared/ipc -Iqnx/lib
+INC      := -Ishared/ipc -Iqnx/lib -Icore
 SHARED   := shared/ipc/td_ipc.c
-QNXLIB   := qnx/lib/td_qnx.c
+HDRS     := $(wildcard core/*.h shared/ipc/*.h qnx/lib/*.h tests/unit/*.h)
+CORE     := core/td_order.c core/td_druglib.c core/td_rules.c core/td_sm.c core/td_interlock.c
+QNXLIB   := qnx/lib/td_qnx.c qnx/lib/td_server.c
 
 HB := build/host
 QB := build/qnx
 
-UNIT_TESTS := $(HB)/test_td_ipc
-QNX_BINS   := $(QB)/plant $(QB)/scale_resmgr $(QB)/td_telemetry $(QB)/test_phase_c $(QB)/cpuprobe
+UNIT_TESTS := $(HB)/test_td_ipc $(HB)/test_rules $(HB)/test_sm $(HB)/test_interlock
+QNX_BINS   := $(QB)/plant $(QB)/scale_resmgr $(QB)/td_telemetry $(QB)/test_phase_c $(QB)/cpuprobe \
+              $(QB)/arm_resmgr $(QB)/interlock $(QB)/rules $(QB)/controller $(QB)/tdctl $(QB)/test_phase_d
 
 .PHONY: all test-host qnx deploy test-target clean
 all: test-host
 
 # ---------- host ----------
-$(HB)/test_%: tests/unit/test_%.c $(SHARED) | $(HB)
-	$(HOST_CC) $(HOST_CFLAGS) $(INC) -Itests/unit -o $@ $^
+$(HB)/test_%: tests/unit/test_%.c $(SHARED) $(CORE) $(HDRS) | $(HB)
+	$(HOST_CC) $(HOST_CFLAGS) $(INC) -Itests/unit -o $@ $(filter %.c,$^)
 
 test-host: $(UNIT_TESTS)
 	@set -e; for t in $^; do $$t; done
@@ -33,8 +36,8 @@ test-host: $(UNIT_TESTS)
 # ---------- QNX ----------
 qnx: $(QNX_BINS)
 
-$(QB)/plant: qnx/plant/plant.c $(SHARED) $(QNXLIB) | $(QB)
-	$(QCC) $(QCFLAGS) $(INC) -o $@ $^
+$(QB)/plant: qnx/plant/plant.c $(SHARED) $(QNXLIB) $(HDRS) | $(QB)
+	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^)
 $(QB)/scale_resmgr: qnx/drivers/scale/scale_resmgr.c $(SHARED) $(QNXLIB) | $(QB)
 	$(QCC) $(QCFLAGS) $(INC) -o $@ $^ -lsecpol
 $(QB)/td_telemetry: qnx/tools/td_telemetry.c $(SHARED) $(QNXLIB) | $(QB)
@@ -43,6 +46,20 @@ $(QB)/cpuprobe: qnx/tools/cpuprobe.c | $(QB)
 	$(QCC) $(QCFLAGS) -o $@ $^
 $(QB)/test_phase_c: tests/target/test_phase_c.c $(SHARED) $(QNXLIB) | $(QB)
 	$(QCC) $(QCFLAGS) $(INC) -o $@ $^
+# Phase D: link the portable core (rules, state machine, interlock logic) into the QNX processes
+QDEPS := $(SHARED) $(QNXLIB) $(CORE) $(HDRS)
+$(QB)/arm_resmgr: qnx/drivers/arm/arm_resmgr.c $(QDEPS) | $(QB)
+	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^) -lsecpol
+$(QB)/interlock: qnx/interlock/interlock.c $(QDEPS) | $(QB)
+	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^)
+$(QB)/rules: qnx/rules/rules.c $(QDEPS) | $(QB)
+	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^)
+$(QB)/controller: qnx/controller/controller.c $(QDEPS) | $(QB)
+	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^)
+$(QB)/tdctl: qnx/tools/tdctl.c $(QDEPS) | $(QB)
+	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^)
+$(QB)/test_phase_d: tests/target/test_phase_d.c $(QDEPS) | $(QB)
+	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^)
 
 # ---------- target (QEMU via ssh on localhost:$(SSH_PORT)) ----------
 SSH_PORT ?= 2222
@@ -51,11 +68,13 @@ TGT      := root@127.0.0.1
 TDIR     := /data/home/root/truedraw
 
 deploy: qnx
-	ssh $(SSH_OPTS) -p $(SSH_PORT) $(TGT) 'mkdir -p $(TDIR)/bin $(TDIR)/log; [ -f $(TDIR)/bin/td_start.sh ] && sh $(TDIR)/bin/td_start.sh stop; true'
+	ssh $(SSH_OPTS) -p $(SSH_PORT) $(TGT) 'mkdir -p $(TDIR)/bin $(TDIR)/log $(TDIR)/etc $(TDIR)/orders; [ -f $(TDIR)/bin/td_start.sh ] && sh $(TDIR)/bin/td_start.sh stop; true'
 	scp $(SSH_OPTS) -P $(SSH_PORT) $(QNX_BINS) qnx/tools/td_start.sh $(TGT):$(TDIR)/bin/
+	scp $(SSH_OPTS) -P $(SSH_PORT) data/druglib.txt $(TGT):$(TDIR)/etc/
+	scp $(SSH_OPTS) -P $(SSH_PORT) data/orders/*.txt $(TGT):$(TDIR)/orders/
 
 test-target: deploy
-	ssh $(SSH_OPTS) -p $(SSH_PORT) $(TGT) 'sh $(TDIR)/bin/td_start.sh restart && $(TDIR)/bin/test_phase_c'
+	ssh $(SSH_OPTS) -p $(SSH_PORT) $(TGT) 'TD_TODAY=$(shell date +%Y-%m) sh $(TDIR)/bin/td_start.sh restart && $(TDIR)/bin/test_phase_c && $(TDIR)/bin/test_phase_d'
 
 $(HB) $(QB):
 	mkdir -p $@

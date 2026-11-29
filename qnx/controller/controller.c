@@ -1,0 +1,438 @@
+/*
+ * TrueDraw controller: SCHED_FIFO fixed-rate loop driving the state machine (core/td_sm.c).
+ *
+ * - Control thread: SCHED_FIFO at -P priority, period -p ms, absolute-deadline clock_nanosleep.
+ *   Each tick: read /dev/arm status, heartbeat the interlock (every 5th tick), step the state.
+ * - Status thread: serves TD_CTRL_NAME (status + operator ACK) at normal priority so IPC from
+ *   tools can never stall the loop. Shared state is guarded by a mutex.
+ * - The controller holds a permit but cannot validate or extend it: /dev/arm asks the interlock.
+ * - Every transition goes through td_sm_go(); rejected transitions are counted and logged.
+ * - It never auto-resumes: safety states wait for an operator ACK, then reconcile.
+ */
+#include <errno.h>
+#include <fcntl.h>
+#include <inttypes.h>
+#include <pthread.h>
+#include <sched.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+#include <devctl.h>
+
+#include "td_ipc.h"
+#include "td_qnx.h"
+#include "td_server.h"
+#include "td_sm.h"
+#include "td_arm_dev.h"
+#include "td_scale_dev.h"
+#include "td_interlock.h"
+
+#define MS UINT64_C(1000000)
+#define PLUNGER_RATE_UL_S   5000
+#define FORCE_LIMIT_MN      20000      /* above this while the plunger moves => occlusion/stuck: SAFE_STOP (engineering threshold) */
+#define STEP_TIMEOUT_NS     (20000 * MS)
+#define SETTLE_NS           (200 * MS)
+#define ARM_RETRY_NS        (1000 * MS)
+
+static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
+static td_sm_t SM;
+static struct {
+    int      arm_fd, scale_fd, rules, ilk;
+    uint32_t seq;
+    uint64_t period_ns;
+    int      prio;
+    /* current order */
+    int      have_order;
+    td_order_t order;
+    td_rule_result_t res;
+    int32_t  recon_ul;
+    td_permit_t permit;
+    /* step sequencing */
+    int      step;
+    uint64_t step_start_ns, state_entry_ns, next_poll_ns;
+    int      cmd_sent;
+    td_arm_dev_status_t arm;
+    int      arm_ok;
+    uint32_t ilk_state;
+    /* measurement */
+    int64_t  measured_ug;
+    /* operator */
+    int      ack_pending;
+    char     ack_operator[TD_ID_LEN];
+    /* stats */
+    uint64_t ticks, overruns, max_late_ns;
+    char     last_event[96];
+} C = { .arm_fd = -1, .scale_fd = -1, .rules = -1, .ilk = -1, .period_ns = 20 * MS, .prio = 20 };
+
+static void event(const char *ev, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+#include <stdarg.h>
+static void event(const char *ev, const char *fmt, ...)
+{
+    char body[256];
+    va_list ap;
+    va_start(ap, fmt); vsnprintf(body, sizeof(body), fmt, ap); va_end(ap);
+    td_log("controller", ev, "state=%s order=%s %s", td_state_str(SM.state), C.have_order ? C.order.order_id : "-", body);
+    snprintf(C.last_event, sizeof(C.last_event), "%.20s %.72s", ev, body);
+}
+
+static void go(uint32_t to, const char *reason)
+{
+    uint32_t from = SM.state;
+    if (td_sm_go(&SM, to) != 0) {
+        td_log("controller", "transition_rejected", "from=%s to=%s reason=\"%s\"", td_state_str(from), td_state_str(to), reason);
+        return;
+    }
+    C.step = 0; C.cmd_sent = 0;
+    C.state_entry_ns = C.step_start_ns = td_now_ns();
+    td_log("controller", "transition", "from=%s to=%s order=%s reason=\"%s\"", td_state_str(from), td_state_str(to),
+           C.have_order ? C.order.order_id : "-", reason);
+    snprintf(C.last_event, sizeof(C.last_event), "%s->%s %s", td_state_str(from), td_state_str(to), reason);
+}
+
+static int conn(int *coid, const char *name)
+{
+    if (*coid == -1) *coid = name_open(name, 0);
+    return *coid;
+}
+
+static int send_ilk(uint16_t type, const void *body, size_t blen, td_ilk_rep_t *rep, size_t req_size)
+{
+    if (conn(&C.ilk, TD_ILK_NAME) == -1) return -1;
+    uint8_t buf[256];
+    memset(buf, 0, sizeof(buf));
+    td_hdr_init((td_hdr_t *)buf, type, (uint32_t)req_size, ++C.seq);
+    if (blen) memcpy(buf + sizeof(td_hdr_t), body, blen);
+    int r = td_send(C.ilk, buf, req_size, rep, sizeof(*rep), 15 * MS);
+    if (r == -1 && (errno == ESRCH || errno == EBADF)) { name_close(C.ilk); C.ilk = -1; }
+    return r;
+}
+
+static int arm_motion(int is_move, uint32_t station, int32_t delta)
+{
+    int r;
+    if (is_move) {
+        td_arm_move_t m = { .version = TD_ARM_API_VERSION, .station = station, .permit = C.permit };
+        r = devctl(C.arm_fd, TD_DCMD_ARM_MOVE, &m, sizeof(m), NULL);
+    } else {
+        td_arm_plunger_t p = { .version = TD_ARM_API_VERSION, .delta_ul = delta, .rate_ul_s = PLUNGER_RATE_UL_S, .permit = C.permit };
+        r = devctl(C.arm_fd, TD_DCMD_ARM_PLUNGER, &p, sizeof(p), NULL);
+    }
+    return r;
+}
+
+static void arm_stop(const char *why)
+{
+    int r = C.arm_fd == -1 ? EBADF : devctl(C.arm_fd, TD_DCMD_ARM_STOP, NULL, 0, NULL);
+    event("arm_stop", "why=\"%s\" result=%d", why, r);
+}
+
+/* Consume the interlock approval of an order the controller is abandoning (refused/quarantined). */
+static void abandon_order(void)
+{
+    if (!C.have_order) return;
+    td_ilk_rep_t rep;
+    uint64_t h = C.res.order_hash;
+    if (h) send_ilk(TD_MSG_DISARM, &h, sizeof(h), &rep, sizeof(td_order_hash_req_t));
+    memset(&C.permit, 0, sizeof(C.permit));
+    C.have_order = 0;
+}
+
+static void enter_safe_stop(const char *why)
+{
+    arm_stop(why);
+    go(TD_ST_SAFE_STOP, why);
+}
+
+/* A motion step: issue the command once the arm is idle, then wait for completion. Returns 1 when done. */
+static int motion_step(int is_move, uint32_t station, int32_t delta, uint64_t now)
+{
+    if (!C.cmd_sent) {
+        if (C.arm.moving || C.arm.plunger_active) return 0;
+        int r = arm_motion(is_move, station, delta);
+        if (r != EOK) {
+            char why[96];
+            snprintf(why, sizeof(why), "%s command refused: %s", is_move ? "move" : "plunger", strerror(r));
+            enter_safe_stop(why);
+            return 0;
+        }
+        C.cmd_sent = 1;
+        C.step_start_ns = now;
+        return 0;
+    }
+    if (now - C.step_start_ns > STEP_TIMEOUT_NS) { enter_safe_stop("motion step timeout"); return 0; }
+    if (C.arm.moving || C.arm.plunger_active) return 0;
+    if (is_move && C.arm.station != station) return 0;
+    C.cmd_sent = 0;
+    C.step++;
+    C.step_start_ns = now;
+    return 1;
+}
+
+static int read_scale(td_scale_sample_t *s)
+{
+    if (C.scale_fd == -1) C.scale_fd = open(TD_SCALE_PATH, O_RDONLY);
+    return C.scale_fd == -1 ? -1 : devctl(C.scale_fd, TD_DCMD_SCALE_READ, s, sizeof(*s), NULL);
+}
+
+static void tick(uint64_t now)
+{
+    /* sensing common to every state */
+    C.arm_ok = C.arm_fd != -1 && devctl(C.arm_fd, TD_DCMD_ARM_STATUS, &C.arm, sizeof(C.arm), NULL) == EOK && C.arm.plant_error == 0;
+    if (C.ticks % 5 == 0) {
+        td_heartbeat_req_t hb = { .ctrl_state = SM.state };
+        td_ilk_rep_t rep;
+        if (send_ilk(TD_MSG_HEARTBEAT, &hb.ctrl_state, sizeof(hb) - sizeof(td_hdr_t), &rep, sizeof(hb)) == 0) C.ilk_state = rep.ilk_state;
+    }
+    int in_motion_state = SM.state >= TD_ST_RECONSTITUTE && SM.state <= TD_ST_INDEPENDENT_CHECK;
+    if (in_motion_state) {
+        if (!C.arm_ok) { enter_safe_stop("arm/plant status unavailable"); return; }
+        if (C.ilk_state == TD_ILK_TRIPPED) { enter_safe_stop("interlock tripped"); return; }
+        if (C.arm.plunger_active && C.arm.force_mn > FORCE_LIMIT_MN) {
+            char why[64];
+            snprintf(why, sizeof(why), "plunger force %d mN > %d mN (occlusion/stuck)", C.arm.force_mn, FORCE_LIMIT_MN);
+            enter_safe_stop(why);
+            return;
+        }
+    }
+
+    switch (SM.state) {
+    case TD_ST_BOOT:
+        go(TD_ST_SELF_TEST, "boot");
+        break;
+    case TD_ST_SELF_TEST: {
+        if (C.arm_fd == -1) C.arm_fd = open(TD_ARM_PATH, O_RDWR);
+        td_scale_sample_t s;
+        int scale_ok = read_scale(&s) == EOK && s.flags == TD_SCALE_F_VALID;
+        if (C.arm_ok && scale_ok && conn(&C.rules, TD_RULES_NAME) != -1 && conn(&C.ilk, TD_ILK_NAME) != -1) go(TD_ST_HOMING, "self-test ok");
+        else if (now - C.state_entry_ns > 10000 * MS) go(TD_ST_FAULT, "self-test failed: devices/services unavailable");
+        break;
+    }
+    case TD_ST_HOMING:
+        /* No motion without an order permit: homing = verify the arm reports HOME with an empty syringe. */
+        if (C.arm.station == TD_STN_HOME && !C.arm.moving && C.arm.syringe_ul == 0) go(TD_ST_IDLE, "arm at home, syringe empty");
+        else go(TD_ST_FAULT, "arm not at home or syringe not empty: manual homing required");
+        break;
+    case TD_ST_IDLE:
+        if (now >= C.next_poll_ns) {
+            C.next_poll_ns = now + 100 * MS;
+            if (conn(&C.rules, TD_RULES_NAME) == -1) break;
+            td_simple_req_t req;
+            static td_next_order_rep_t rep;
+            td_hdr_init(&req.hdr, TD_MSG_NEXT_ORDER, sizeof(req), ++C.seq);
+            if (td_send(C.rules, &req, sizeof(req), &rep, sizeof(rep), 15 * MS) == 0 && rep.has_order) {
+                C.have_order = 1;
+                C.order = rep.order;
+                C.res = rep.result;
+                C.recon_ul = rep.recon_volume_ul;
+                memset(&C.permit, 0, sizeof(C.permit));
+                go(TD_ST_ORDER_PENDING, "order received");
+            }
+        }
+        break;
+    case TD_ST_ORDER_PENDING:
+        go(TD_ST_PHARMACIST_REVIEW, "order queued");
+        break;
+    case TD_ST_PHARMACIST_REVIEW:
+        event("approval", "approved_by=\"%s\"", C.order.approved_by[0] ? C.order.approved_by : "(none)");
+        go(TD_ST_RULE_CHECK, "approval recorded");
+        break;
+    case TD_ST_RULE_CHECK:
+        if (C.res.verdict != TD_VERDICT_PASS) {
+            for (unsigned i = 0; i < C.res.n_findings; i++)
+                event("rule_fail", "rule=%s ref=%s msg=\"%s\"", C.res.findings[i].rule_id, C.res.findings[i].ref, C.res.findings[i].msg);
+            go(TD_ST_IDLE, "ORDER REJECTED by rule engine: no motion");
+            C.have_order = 0;
+        } else {
+            go(TD_ST_VERIFY_KIT, "rule engine PASS");
+        }
+        break;
+    case TD_ST_VERIFY_KIT: {
+        td_ilk_rep_t rep;
+        uint64_t h = C.res.order_hash;
+        int r = send_ilk(TD_MSG_ARM_REQUEST, &h, sizeof(h), &rep, sizeof(td_order_hash_req_t));
+        if (r == 0 && rep.status == EOK && rep.ilk_state == TD_ILK_ARMED) {
+            C.permit.order_hash = rep.order_hash;
+            C.permit.permit_seq = rep.permit_seq;
+            event("armed", "permit_seq=%u", rep.permit_seq);
+            go(TD_ST_RECONSTITUTE, "interlock ARMED: kit verified by interlock");
+        } else {
+            char rs[160];
+            uint32_t reasons = r == 0 ? rep.reasons : 0;
+            int hard = reasons & (TD_ILK_R_KIT | TD_ILK_R_NO_RULE_PASS | TD_ILK_R_TRIPPED);
+            if (hard || now - C.state_entry_ns > ARM_RETRY_NS) {
+                char why[200];
+                snprintf(why, sizeof(why), "interlock refused: %s (%s)", r == 0 ? td_ilk_reason_str(reasons, rs, sizeof(rs)) : "unreachable",
+                         r == 0 ? rep.detail : strerror(errno));
+                go(TD_ST_INHIBITED, why);
+            }
+        }
+        break;
+    }
+    case TD_ST_RECONSTITUTE:
+        switch (C.step) {
+        case 0: motion_step(1, TD_STN_DILUENT, 0, now); break;
+        case 1: motion_step(0, 0, C.recon_ul, now); break;              /* draw reconstitution volume */
+        case 2: motion_step(1, TD_STN_DRUG, 0, now); break;
+        case 3: motion_step(0, 0, -C.recon_ul, now); break;             /* inject into powder vial */
+        case 4: motion_step(0, 0, C.recon_ul, now); break;              /* withdraw entire contents */
+        default: go(TD_ST_DRAW, "reconstituted"); break;
+        }
+        break;
+    case TD_ST_DRAW:
+        switch (C.step) {
+        case 0: motion_step(1, TD_STN_DILUENT, 0, now); break;
+        case 1: motion_step(0, 0, C.order.final_volume_ul - C.recon_ul, now); break;   /* further dilution */
+        default: go(TD_ST_WEIGH, "drawn to final volume"); break;
+        }
+        break;
+    case TD_ST_WEIGH:
+        if (C.step == 0) { motion_step(1, TD_STN_SCALE, 0, now); break; }
+        if (now - C.step_start_ns < SETTLE_NS) break;
+        {
+            td_scale_sample_t s;
+            if (read_scale(&s) == EOK && s.flags == TD_SCALE_F_VALID) {
+                C.measured_ug = s.mass_ug;
+                event("weighed", "measured_ug=%" PRId64 " origin=simulated", s.mass_ug);
+                go(TD_ST_INDEPENDENT_CHECK, "weighed");
+            } else if (now - C.step_start_ns > 2000 * MS) {
+                enter_safe_stop("scale data not VALID during weighing");
+            }
+        }
+        break;
+    case TD_ST_INDEPENDENT_CHECK: {
+        if (conn(&C.ilk, TD_ILK_NAME) == -1) { enter_safe_stop("interlock unreachable"); break; }
+        td_order_hash_req_t req;
+        td_verify_mass_rep_t rep;
+        td_hdr_init(&req.hdr, TD_MSG_VERIFY_MASS, sizeof(req), ++C.seq);
+        req.order_hash = C.res.order_hash;
+        if (td_send(C.ilk, &req, sizeof(req), &rep, sizeof(rep), 30 * MS) == 0 && rep.status == EOK) {
+            event("independent_check", "pass=%u expected_ug=%" PRId64 " measured_ug=%" PRId64 " tolerance_ug=%" PRId64,
+                  rep.pass, rep.expected_ug, rep.measured_ug, rep.tolerance_ug);
+            if (rep.pass) go(TD_ST_RELEASE_READY, "independent mass cross-check PASS");
+            else { arm_stop("mass mismatch"); go(TD_ST_QUARANTINE, "independent mass cross-check FAIL"); }
+        } else if (now - C.state_entry_ns > 2000 * MS) {
+            enter_safe_stop("independent check unavailable");
+        }
+        break;
+    }
+    case TD_ST_RELEASE_READY: {
+        td_ilk_rep_t rep;
+        uint64_t h = C.res.order_hash;
+        send_ilk(TD_MSG_DISARM, &h, sizeof(h), &rep, sizeof(td_order_hash_req_t));
+        memset(&C.permit, 0, sizeof(C.permit));
+        go(TD_ST_RELEASED, "released (simulation: automatic release after all gates)");
+        break;
+    }
+    case TD_ST_RELEASED:
+        if (now - C.state_entry_ns > 500 * MS) { C.have_order = 0; go(TD_ST_IDLE, "ready for next order"); }
+        break;
+    case TD_ST_INHIBITED:
+    case TD_ST_QUARANTINE:
+        if (C.ack_pending) {
+            C.ack_pending = 0;
+            char why[80];
+            snprintf(why, sizeof(why), "operator %s acknowledged", C.ack_operator);
+            abandon_order();
+            go(TD_ST_IDLE, why);
+        }
+        break;
+    case TD_ST_SAFE_STOP:
+    case TD_ST_FAULT:
+    case TD_ST_ESTOP:
+        if (C.ack_pending) {
+            C.ack_pending = 0;
+            char why[80];
+            snprintf(why, sizeof(why), "operator %s acknowledged; reconciling", C.ack_operator);
+            go(TD_ST_RECOVERY_RECONCILIATION, why);
+        }
+        break;
+    case TD_ST_RECOVERY_RECONCILIATION:
+        /* Never resume. If anything is in the syringe or the preparation was interrupted, quarantine it. */
+        if (!C.arm_ok) break;
+        if (C.arm.syringe_ul > 0 || C.have_order) {
+            event("reconcile", "syringe_ul=%d interrupted_order=%d -> quarantine", C.arm.syringe_ul, C.have_order);
+            go(TD_ST_QUARANTINE, "preparation state uncertain or partial: quarantined");
+        } else {
+            go(TD_ST_IDLE, "reconciled: nothing in progress");
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+/* ---------- status/ack server thread ---------- */
+static void *server(void *arg)
+{
+    (void)arg;
+    name_attach_t *att = name_attach(NULL, TD_CTRL_NAME, 0);
+    if (!att) { perror("controller: name_attach"); return NULL; }
+    for (;;) {
+        union { td_hdr_t hdr; td_ctrl_ack_req_t ack; uint8_t raw[256]; } msg;
+        struct _msg_info info;
+        struct _pulse pulse;
+        size_t len;
+        rcvid_t rcvid = td_server_receive(att->chid, &msg, sizeof(msg), &info, &pulse, &len, "controller");
+        if (rcvid <= 0) continue;
+        pthread_mutex_lock(&mtx);
+        if (msg.hdr.type == TD_MSG_CTRL_STATUS) {
+            td_ctrl_status_rep_t rep;
+            td_reply_prep(&rep, sizeof(rep), &msg.hdr);
+            rep.state = SM.state; rep.n_transitions = SM.n_transitions; rep.n_rejected_transitions = SM.n_rejected;
+            rep.n_ticks = C.ticks; rep.n_overruns = C.overruns; rep.order_hash = C.have_order ? C.res.order_hash : 0;
+            snprintf(rep.order_id, sizeof(rep.order_id), "%s", C.have_order ? C.order.order_id : "");
+            snprintf(rep.last_event, sizeof(rep.last_event), "%s", C.last_event);
+            MsgReply(rcvid, EOK, &rep, sizeof(rep));
+        } else if (msg.hdr.type == TD_MSG_CTRL_ACK) {
+            td_ack_rep_t rep;
+            td_reply_prep(&rep, sizeof(rep), &msg.hdr);
+            if (!td_sender_is(info.pid, "tdctl")) { MsgError(rcvid, EPERM); pthread_mutex_unlock(&mtx); continue; }
+            msg.ack.operator_id[TD_ID_LEN - 1] = 0;
+            if (!msg.ack.operator_id[0]) rep.status = EINVAL;
+            else { C.ack_pending = 1; snprintf(C.ack_operator, sizeof(C.ack_operator), "%s", msg.ack.operator_id); }
+            MsgReply(rcvid, EOK, &rep, sizeof(rep));
+        } else {
+            MsgError(rcvid, ENOSYS);
+        }
+        pthread_mutex_unlock(&mtx);
+    }
+    return NULL;
+}
+
+int main(int argc, char **argv)
+{
+    int c;
+    while ((c = getopt(argc, argv, "p:P:")) != -1) {
+        switch (c) {
+        case 'p': C.period_ns = strtoull(optarg, NULL, 0) * MS; break;
+        case 'P': C.prio = atoi(optarg); break;
+        default: fprintf(stderr, "usage: %s [-p period_ms] [-P fifo_priority]\n", argv[0]); return EXIT_FAILURE;
+        }
+    }
+    td_sm_init(&SM);
+    pthread_t st;
+    pthread_create(&st, NULL, server, NULL);
+
+    struct sched_param sp = { .sched_priority = C.prio };
+    int pr = pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
+    td_log("controller", "start", "period_ms=%" PRIu64 " policy=SCHED_FIFO priority=%d setsched=%d", C.period_ns / MS, C.prio, pr);
+
+    struct timespec next;
+    clock_gettime(CLOCK_MONOTONIC, &next);
+    for (;;) {
+        next.tv_nsec += (long)C.period_ns;
+        while (next.tv_nsec >= 1000000000L) { next.tv_nsec -= 1000000000L; next.tv_sec++; }
+        clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL);
+        uint64_t deadline = (uint64_t)next.tv_sec * 1000000000ull + (uint64_t)next.tv_nsec;
+        uint64_t now = td_now_ns();
+        pthread_mutex_lock(&mtx);
+        C.ticks++;
+        uint64_t late = now > deadline ? now - deadline : 0;
+        if (late > C.max_late_ns) C.max_late_ns = late;
+        tick(now);
+        if (td_now_ns() > deadline + C.period_ns) C.overruns++;      /* tick finished after the next deadline */
+        pthread_mutex_unlock(&mtx);
+    }
+}

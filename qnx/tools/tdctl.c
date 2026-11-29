@@ -1,0 +1,182 @@
+/*
+ * tdctl: operator / test tool for the TrueDraw cell (runs on the QNX target).
+ *   tdctl submit <order.txt>            submit an order to the rule engine (prints verdict + findings)
+ *   tdctl kit <drug_barcode> <diluent_barcode>   load a (simulated) kit into the cell
+ *   tdctl sash open|closed              simulated cabinet sash
+ *   tdctl plunger stuck|free            simulated plunger fault
+ *   tdctl plant-reset                   reset the simulated world (keeps the kit)
+ *   tdctl status                        controller + interlock + /dev/arm status
+ *   tdctl wait <STATE> [timeout_ms]     wait until the controller reaches STATE (exit 0) or time out (exit 1)
+ *   tdctl ack <operator_id>             operator acknowledges a hold/stop on the controller
+ *   tdctl reset <operator_id>           operator resets a TRIPPED interlock (logged)
+ *   tdctl forge-move <hash_hex> <seq>   ATTACK TOOL: send MOVE to /dev/arm with an arbitrary permit
+ * The interlock and controller accept 'ack'/'reset' only from this executable (identity check).
+ */
+#include <errno.h>
+#include <fcntl.h>
+#include <inttypes.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+#include <devctl.h>
+#include <sys/dispatch.h>
+
+#include "td_ipc.h"
+#include "td_qnx.h"
+#include "td_sm.h"
+#include "td_arm_dev.h"
+#include "td_interlock.h"
+
+#define MS UINT64_C(1000000)
+static uint32_t seq = 1;
+
+static int call(const char *name, void *req, size_t rl, void *rep, size_t pl)
+{
+    int coid = name_open(name, 0);
+    if (coid == -1) { fprintf(stderr, "tdctl: %s: %s\n", name, strerror(errno)); return -1; }
+    int r = td_send(coid, req, rl, rep, pl, 500 * MS);
+    int e = errno;
+    name_close(coid);
+    if (r == -1) { fprintf(stderr, "tdctl: %s: %s\n", name, strerror(e)); errno = e; }
+    return r;
+}
+
+static int plant_simple(uint16_t type, void *req, size_t rl)
+{
+    td_ack_rep_t rep;
+    td_hdr_init((td_hdr_t *)req, type, (uint32_t)rl, seq++);
+    if (call(TD_PLANT_NAME, req, rl, &rep, sizeof(rep))) return 1;
+    return rep.status != EOK;
+}
+
+static char *slurp(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    static char buf[8192];
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = 0;
+    return buf;
+}
+
+static int ctrl_status(td_ctrl_status_rep_t *s)
+{
+    td_simple_req_t req;
+    td_hdr_init(&req.hdr, TD_MSG_CTRL_STATUS, sizeof(req), seq++);
+    return call(TD_CTRL_NAME, &req, sizeof(req), s, sizeof(*s));
+}
+
+static int cmd_status(void)
+{
+    td_ctrl_status_rep_t c;
+    if (ctrl_status(&c) == 0)
+        printf("controller state=%s transitions=%" PRIu64 " rejected=%" PRIu64 " ticks=%" PRIu64 " overruns=%" PRIu64 " order=%s last=\"%s\"\n",
+               td_state_str(c.state), (uint64_t)c.n_transitions, (uint64_t)c.n_rejected_transitions, (uint64_t)c.n_ticks, (uint64_t)c.n_overruns,
+               c.order_id[0] ? c.order_id : "-", c.last_event);
+    td_simple_req_t req;
+    td_ilk_rep_t k;
+    td_hdr_init(&req.hdr, TD_MSG_ILK_STATUS, sizeof(req), seq++);
+    if (call(TD_ILK_NAME, &req, sizeof(req), &k, sizeof(k)) == 0) {
+        char rs[160];
+        printf("interlock state=%s reasons=%s permit_seq=%u arms=%" PRIu64 " trips=%" PRIu64 " permit_ok=%" PRIu64 " permit_denied=%" PRIu64
+               " identity_rejects=%" PRIu64 "\n", td_ilk_state_str(k.ilk_state), td_ilk_reason_str(k.reasons, rs, sizeof(rs)), k.permit_seq,
+               (uint64_t)k.n_arms, (uint64_t)k.n_trips, (uint64_t)k.n_permit_ok, (uint64_t)k.n_permit_denied, (uint64_t)k.n_identity_rejects);
+    }
+    int fd = open(TD_ARM_PATH, O_RDONLY);
+    td_arm_dev_status_t a;
+    if (fd != -1 && devctl(fd, TD_DCMD_ARM_STATUS, &a, sizeof(a), NULL) == EOK)
+        printf("arm station=%u moving=%u plunger=%u syringe_ul=%d force_mn=%d sash_closed=%u plant_motion_cmds=%u "
+               "drv_received=%" PRIu64 " drv_denied=%" PRIu64 " drv_forwarded=%" PRIu64 " drv_stops=%" PRIu64 "\n",
+               a.station, a.moving, a.plunger_active, a.syringe_ul, a.force_mn, a.sash_closed, a.plant_motion_cmds,
+               (uint64_t)a.motion_cmds_received, (uint64_t)a.motion_cmds_denied, (uint64_t)a.motion_cmds_forwarded, (uint64_t)a.stop_cmds);
+    if (fd != -1) close(fd);
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc < 2) { fprintf(stderr, "usage: see source header\n"); return 2; }
+    const char *cmd = argv[1];
+
+    if (!strcmp(cmd, "submit") && argc == 3) {
+        char *text = slurp(argv[2]);
+        if (!text) { perror(argv[2]); return 2; }
+        td_submit_order_req_t req;
+        memset(&req, 0, sizeof(req));
+        const char *err = NULL;
+        if (td_order_parse(text, &req.order, &err)) { fprintf(stderr, "tdctl: order parse: %s\n", err ? err : "?"); return 2; }
+        td_submit_order_rep_t rep;
+        td_hdr_init(&req.hdr, TD_MSG_SUBMIT_ORDER, sizeof(req), seq++);
+        if (call(TD_RULES_NAME, &req, sizeof(req), &rep, sizeof(rep))) return 1;
+        printf("order=%s order_hash=0x%016" PRIx64 " verdict=%s findings=%u queued=%d\n", req.order.order_id, rep.result.order_hash,
+               rep.result.verdict == TD_VERDICT_PASS ? "PASS" : "FAIL", rep.result.n_findings, rep.status == EOK);
+        for (unsigned i = 0; i < rep.result.n_findings && i < TD_MAX_FINDINGS; i++)
+            printf("finding rule=%s ref=%s msg=\"%s\"\n", rep.result.findings[i].rule_id, rep.result.findings[i].ref, rep.result.findings[i].msg);
+        return rep.result.verdict == TD_VERDICT_PASS ? 0 : 3;
+    }
+    if (!strcmp(cmd, "kit") && argc == 4) {
+        td_load_kit_req_t req;
+        memset(&req, 0, sizeof(req));
+        snprintf(req.drug, sizeof(req.drug), "%s", argv[2]);
+        snprintf(req.diluent, sizeof(req.diluent), "%s", argv[3]);
+        return plant_simple(TD_MSG_LOAD_KIT, &req, sizeof(req));
+    }
+    if (!strcmp(cmd, "sash") && argc == 3) {
+        td_set_sash_req_t req = { .closed = !strcmp(argv[2], "closed") };
+        return plant_simple(TD_MSG_SET_SASH, &req, sizeof(req));
+    }
+    if (!strcmp(cmd, "plunger") && argc == 3) {
+        td_set_plunger_fault_req_t req = { .stuck = !strcmp(argv[2], "stuck") };
+        return plant_simple(TD_MSG_SET_PLUNGER_FAULT, &req, sizeof(req));
+    }
+    if (!strcmp(cmd, "plant-reset")) {
+        td_simple_req_t req;
+        return plant_simple(TD_MSG_PLANT_RESET, &req, sizeof(req));
+    }
+    if (!strcmp(cmd, "status")) return cmd_status();
+    if (!strcmp(cmd, "wait") && argc >= 3) {
+        uint64_t timeout = (argc > 3 ? strtoull(argv[3], NULL, 0) : 10000) * MS;
+        uint64_t end = td_now_ns() + timeout;
+        td_ctrl_status_rep_t c;
+        do {
+            if (ctrl_status(&c) == 0 && !strcmp(td_state_str(c.state), argv[2])) { printf("reached %s\n", argv[2]); return 0; }
+            usleep(20000);
+        } while (td_now_ns() < end);
+        printf("timeout waiting for %s (state=%s last=\"%s\")\n", argv[2], td_state_str(c.state), c.last_event);
+        return 1;
+    }
+    if ((!strcmp(cmd, "ack") || !strcmp(cmd, "reset")) && argc == 3) {
+        int is_ack = !strcmp(cmd, "ack");
+        if (is_ack) {
+            td_ctrl_ack_req_t req; td_ack_rep_t rep;
+            memset(&req, 0, sizeof(req));
+            snprintf(req.operator_id, sizeof(req.operator_id), "%s", argv[2]);
+            td_hdr_init(&req.hdr, TD_MSG_CTRL_ACK, sizeof(req), seq++);
+            if (call(TD_CTRL_NAME, &req, sizeof(req), &rep, sizeof(rep))) return 1;
+            return rep.status != EOK;
+        }
+        td_ilk_reset_req_t req; td_ilk_rep_t rep;
+        memset(&req, 0, sizeof(req));
+        snprintf(req.operator_id, sizeof(req.operator_id), "%s", argv[2]);
+        td_hdr_init(&req.hdr, TD_MSG_ILK_RESET, sizeof(req), seq++);
+        if (call(TD_ILK_NAME, &req, sizeof(req), &rep, sizeof(rep))) return 1;
+        printf("interlock reset status=%d state=%s\n", rep.status, td_ilk_state_str(rep.ilk_state));
+        return rep.status != EOK;
+    }
+    if (!strcmp(cmd, "forge-move") && argc == 4) {
+        int fd = open(TD_ARM_PATH, O_RDWR);
+        if (fd == -1) { printf("open %s: %s\n", TD_ARM_PATH, strerror(errno)); return 1; }
+        td_arm_move_t m = { .version = TD_ARM_API_VERSION, .station = TD_STN_DRUG };
+        m.permit.order_hash = strtoull(argv[2], NULL, 16);
+        m.permit.permit_seq = (uint32_t)strtoul(argv[3], NULL, 0);
+        int r = devctl(fd, TD_DCMD_ARM_MOVE, &m, sizeof(m), NULL);
+        printf("forge-move result=%d (%s)\n", r, strerror(r));
+        close(fd);
+        return r == EOK ? 0 : 1;
+    }
+    fprintf(stderr, "tdctl: bad command\n");
+    return 2;
+}

@@ -1,0 +1,103 @@
+# Phase D on-target runs. Target: QNX 8.0.0 x86_64 under QEMU 8.2.2 with KVM (-cpu host), WSL2 host i5-1155G7. 2026-11-29T12:35:34Z
+## run 1
+td_start: plant, /dev/scale, interlock, rules, /dev/arm, controller up
+RESULT phase_c pass=18 fail=0
+PASS D-00a controller boots through SELF_TEST/HOMING to IDLE state=IDLE last="HOMING->IDLE arm at home, syringe empty"
+PASS D-00b interlock boots INHIBITED, never armed state=INHIBITED arms=0
+PASS D-00c no motion commands at boot drv_received=0 plant_motion=0
+PASS F1-01 rule engine rejects IV ceftriaxone + lidocaine, citing the label warning rc=3 out=order=ORD-F1A order_hash=0x9aaac3f5c270d3a6 verdict=FAIL findings=1 queued=1
+finding rule=RULE-006 ref=S1:WARNINGS-Lidocaine msg="LIDO-1 must not be used for IV ceftriaxone"
+
+PASS F1-02 controller logs RULE_CHECK rejection and returns to IDLE state=IDLE transitions=3->7 last="RULE_CHECK->IDLE ORDER REJECTED by rule engine: no motion"
+PASS F1-03 ZERO actuator commands reached /dev/arm or the plant drv_received 0->0 drv_forwarded 0->0 plant_motion 0->0
+PASS F1-04 interlock never armed for the rejected order arms 0->0 state=INHIBITED
+PASS F1-05 valid ceftriaxone/NaCl order passes the rule engine rc=0 out=order=ORD-0001 order_hash=0x718a2dc0013d8e60 verdict=PASS findings=0 queued=1
+
+PASS F1-06 interlock's own barcode check refuses to arm: wrong diluent vial -> INHIBITED state=INHIBITED last="VERIFY_KIT->INHIBITED interlock refused: KIT (diluent does not match order)"
+PASS F1-07 ZERO actuator commands and no arming for the mismatched kit drv_received 0->0 plant_motion 0->0 arms 0->0
+PASS F1-08 operator acknowledgement returns the controller to IDLE rc=0 state=IDLE
+PASS D-01 normal order runs VERIFY_KIT->RECONSTITUTE->DRAW->WEIGH->INDEPENDENT_CHECK->RELEASED rc=0 state=RELEASED elapsed_ms=15796 last="RELEASE_READY->RELEASED released (simulation: automatic release after all gates)"
+PASS D-02 interlock armed once; every motion command carried a valid permit and was forwarded arms +1 received +8 forwarded +8 denied +0
+PASS D-03 simulated syringe holds the ordered 50 000 uL at the scale syringe_ul=50000 station=3 (origin=simulated)
+PASS D-04 after release the interlock is back to INHIBITED (approval consumed) state=INHIBITED
+PASS D-05 non-controller process cannot ask the interlock to arm r=-1 errno=1 (Operation not permitted)
+PASS D-06 non-rules process cannot forge a rule-engine PASS r=-1 errno=1 (Operation not permitted)
+PASS D-07 process other than /dev/arm driver cannot command the plant directly r=-1 errno=1 (Operation not permitted)
+PASS D-08 /dev/arm rejects a replayed permit with EPERM; nothing reaches the plant out=forge-move result=1 (Operation not permitted)
+ denied +1 plant_motion 8->8
+PASS D-09 interlock counted the identity rejections identity_rejects 0->2
+PASS F2-01 ten-fold dose rejected by the dose-limit rule rc=3 out=order=ORD-F2 order_hash=0xba633c5c06a061db verdict=FAIL findings=2 queued=1
+finding rule=RULE-008 ref=S1:DOSAGE-ADULTS-total-daily-dose msg="dose 10000 mg exceeds max total daily dose 4000 mg"
+finding rule=RULE-010 ref=S1:COMPATIBILITY-IV-10-to-40-mg-per-mL msg="concentration 200.000 mg/mL exceeds 40 mg/mL"
+
+PASS F2-02 ZERO actuator commands for the ten-fold order drv_received 9->9 plant_motion 0->0 state=IDLE
+PASS D-10 no invalid state transition was attempted during the run rejected=0 ticks=907 overruns=0
+RESULT phase_d pass=23 fail=0
+## run 2
+td_start: plant, /dev/scale, interlock, rules, /dev/arm, controller up
+RESULT phase_c pass=18 fail=0
+PASS D-00a controller boots through SELF_TEST/HOMING to IDLE state=IDLE last="HOMING->IDLE arm at home, syringe empty"
+PASS D-00b interlock boots INHIBITED, never armed state=INHIBITED arms=0
+PASS D-00c no motion commands at boot drv_received=0 plant_motion=0
+PASS F1-01 rule engine rejects IV ceftriaxone + lidocaine, citing the label warning rc=3 out=order=ORD-F1A order_hash=0x9aaac3f5c270d3a6 verdict=FAIL findings=1 queued=1
+finding rule=RULE-006 ref=S1:WARNINGS-Lidocaine msg="LIDO-1 must not be used for IV ceftriaxone"
+
+PASS F1-02 controller logs RULE_CHECK rejection and returns to IDLE state=IDLE transitions=3->7 last="RULE_CHECK->IDLE ORDER REJECTED by rule engine: no motion"
+PASS F1-03 ZERO actuator commands reached /dev/arm or the plant drv_received 0->0 drv_forwarded 0->0 plant_motion 0->0
+PASS F1-04 interlock never armed for the rejected order arms 0->0 state=INHIBITED
+PASS F1-05 valid ceftriaxone/NaCl order passes the rule engine rc=0 out=order=ORD-0001 order_hash=0x718a2dc0013d8e60 verdict=PASS findings=0 queued=1
+
+PASS F1-06 interlock's own barcode check refuses to arm: wrong diluent vial -> INHIBITED state=INHIBITED last="VERIFY_KIT->INHIBITED interlock refused: KIT (diluent does not match order)"
+PASS F1-07 ZERO actuator commands and no arming for the mismatched kit drv_received 0->0 plant_motion 0->0 arms 0->0
+PASS F1-08 operator acknowledgement returns the controller to IDLE rc=0 state=IDLE
+PASS D-01 normal order runs VERIFY_KIT->RECONSTITUTE->DRAW->WEIGH->INDEPENDENT_CHECK->RELEASED rc=0 state=RELEASED elapsed_ms=15740 last="RELEASE_READY->RELEASED released (simulation: automatic release after all gates)"
+PASS D-02 interlock armed once; every motion command carried a valid permit and was forwarded arms +1 received +8 forwarded +8 denied +0
+PASS D-03 simulated syringe holds the ordered 50 000 uL at the scale syringe_ul=50000 station=3 (origin=simulated)
+PASS D-04 after release the interlock is back to INHIBITED (approval consumed) state=INHIBITED
+PASS D-05 non-controller process cannot ask the interlock to arm r=-1 errno=1 (Operation not permitted)
+PASS D-06 non-rules process cannot forge a rule-engine PASS r=-1 errno=1 (Operation not permitted)
+PASS D-07 process other than /dev/arm driver cannot command the plant directly r=-1 errno=1 (Operation not permitted)
+PASS D-08 /dev/arm rejects a replayed permit with EPERM; nothing reaches the plant out=forge-move result=1 (Operation not permitted)
+ denied +1 plant_motion 8->8
+PASS D-09 interlock counted the identity rejections identity_rejects 0->2
+PASS F2-01 ten-fold dose rejected by the dose-limit rule rc=3 out=order=ORD-F2 order_hash=0xba633c5c06a061db verdict=FAIL findings=2 queued=1
+finding rule=RULE-008 ref=S1:DOSAGE-ADULTS-total-daily-dose msg="dose 10000 mg exceeds max total daily dose 4000 mg"
+finding rule=RULE-010 ref=S1:COMPATIBILITY-IV-10-to-40-mg-per-mL msg="concentration 200.000 mg/mL exceeds 40 mg/mL"
+
+PASS F2-02 ZERO actuator commands for the ten-fold order drv_received 9->9 plant_motion 0->0 state=IDLE
+PASS D-10 no invalid state transition was attempted during the run rejected=0 ticks=905 overruns=0
+RESULT phase_d pass=23 fail=0
+## run 3
+td_start: plant, /dev/scale, interlock, rules, /dev/arm, controller up
+RESULT phase_c pass=18 fail=0
+PASS D-00a controller boots through SELF_TEST/HOMING to IDLE state=IDLE last="HOMING->IDLE arm at home, syringe empty"
+PASS D-00b interlock boots INHIBITED, never armed state=INHIBITED arms=0
+PASS D-00c no motion commands at boot drv_received=0 plant_motion=0
+PASS F1-01 rule engine rejects IV ceftriaxone + lidocaine, citing the label warning rc=3 out=order=ORD-F1A order_hash=0x9aaac3f5c270d3a6 verdict=FAIL findings=1 queued=1
+finding rule=RULE-006 ref=S1:WARNINGS-Lidocaine msg="LIDO-1 must not be used for IV ceftriaxone"
+
+PASS F1-02 controller logs RULE_CHECK rejection and returns to IDLE state=IDLE transitions=3->7 last="RULE_CHECK->IDLE ORDER REJECTED by rule engine: no motion"
+PASS F1-03 ZERO actuator commands reached /dev/arm or the plant drv_received 0->0 drv_forwarded 0->0 plant_motion 0->0
+PASS F1-04 interlock never armed for the rejected order arms 0->0 state=INHIBITED
+PASS F1-05 valid ceftriaxone/NaCl order passes the rule engine rc=0 out=order=ORD-0001 order_hash=0x718a2dc0013d8e60 verdict=PASS findings=0 queued=1
+
+PASS F1-06 interlock's own barcode check refuses to arm: wrong diluent vial -> INHIBITED state=INHIBITED last="VERIFY_KIT->INHIBITED interlock refused: KIT (diluent does not match order)"
+PASS F1-07 ZERO actuator commands and no arming for the mismatched kit drv_received 0->0 plant_motion 0->0 arms 0->0
+PASS F1-08 operator acknowledgement returns the controller to IDLE rc=0 state=IDLE
+PASS D-01 normal order runs VERIFY_KIT->RECONSTITUTE->DRAW->WEIGH->INDEPENDENT_CHECK->RELEASED rc=0 state=RELEASED elapsed_ms=15821 last="RELEASE_READY->RELEASED released (simulation: automatic release after all gates)"
+PASS D-02 interlock armed once; every motion command carried a valid permit and was forwarded arms +1 received +8 forwarded +8 denied +0
+PASS D-03 simulated syringe holds the ordered 50 000 uL at the scale syringe_ul=50000 station=3 (origin=simulated)
+PASS D-04 after release the interlock is back to INHIBITED (approval consumed) state=INHIBITED
+PASS D-05 non-controller process cannot ask the interlock to arm r=-1 errno=1 (Operation not permitted)
+PASS D-06 non-rules process cannot forge a rule-engine PASS r=-1 errno=1 (Operation not permitted)
+PASS D-07 process other than /dev/arm driver cannot command the plant directly r=-1 errno=1 (Operation not permitted)
+PASS D-08 /dev/arm rejects a replayed permit with EPERM; nothing reaches the plant out=forge-move result=1 (Operation not permitted)
+ denied +1 plant_motion 8->8
+PASS D-09 interlock counted the identity rejections identity_rejects 0->2
+PASS F2-01 ten-fold dose rejected by the dose-limit rule rc=3 out=order=ORD-F2 order_hash=0xba633c5c06a061db verdict=FAIL findings=2 queued=1
+finding rule=RULE-008 ref=S1:DOSAGE-ADULTS-total-daily-dose msg="dose 10000 mg exceeds max total daily dose 4000 mg"
+finding rule=RULE-010 ref=S1:COMPATIBILITY-IV-10-to-40-mg-per-mL msg="concentration 200.000 mg/mL exceeds 40 mg/mL"
+
+PASS F2-02 ZERO actuator commands for the ten-fold order drv_received 9->9 plant_motion 0->0 state=IDLE
+PASS D-10 no invalid state transition was attempted during the run rejected=0 ticks=913 overruns=0
+RESULT phase_d pass=23 fail=0

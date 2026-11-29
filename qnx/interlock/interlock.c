@@ -1,0 +1,327 @@
+/*
+ * TrueDraw safety interlock process.
+ *
+ * - Boots INHIBITED. Arms only via td_ilk_try_arm() (core/td_interlock.c) with inputs it gathers
+ *   ITSELF: rule PASS (delivered by the rules process, never the controller), kit barcodes and
+ *   sash (read from the plant), scale freshness (read from /dev/scale), controller heartbeat age.
+ * - Supervises every TICK_MS via a timer pulse; any violation trips it and it commands the
+ *   plant to STOP directly (not via the controller or the arm driver).
+ * - Answers /dev/arm's PERMIT_CHECK for every motion command.
+ * - Sender identity per message type is checked from /proc/<pid>/exefile (Phase D measure;
+ *   Phase E replaces it with QNX security-policy types).
+ * - An approved order can be armed for once: DISARM consumes the approval.
+ */
+#include <errno.h>
+#include <fcntl.h>
+#include <inttypes.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+#include <devctl.h>
+
+#include "td_ipc.h"
+#include "td_qnx.h"
+#include "td_server.h"
+#include "td_scale_dev.h"
+#include "td_interlock.h"
+
+#define MS 1000000ull
+#define TICK_NS         (50 * MS)
+#define MAX_APPROVED    8
+#define SYRINGE_TARE_UG 20000000ll   /* interlock's model of the empty syringe: SYNTHETIC (Phase F: measured tare) */
+#define DENSITY_UG_PER_UL 1000       /* ASSUMED 1.000 g/mL - engineering assumption, not a sourced density */
+
+typedef union {
+    uint16_t             type;
+    struct _pulse        pulse;
+    td_hdr_t             hdr;
+    td_rule_result_req_t rule;
+    td_order_hash_req_t  oh;
+    td_heartbeat_req_t   hb;
+    td_permit_req_t      permit;
+    td_ilk_reset_req_t   reset;
+    uint8_t              raw[1024];
+} rx_buf_t;
+
+typedef struct { int used, consumed; uint64_t hash; td_order_t order; } approved_t;
+
+static td_ilk_t K;
+static td_ilk_limits_t LIM = { .max_scale_age_ns = 500 * MS, .max_hb_age_ns = 300 * MS, .permit_ttl_ns = 500 * MS };
+static approved_t APPROVED[MAX_APPROVED];
+static int plant_coid = -1, scale_fd = -1;
+static uint32_t seq;
+static uint64_t last_hb_ns;
+static uint32_t ctrl_state;
+static uint64_t n_identity_rejects;
+static int32_t tolerance_ppm = 20000;   /* 2% of expected fluid mass: ENGINEERING DEMO THRESHOLD, not clinical */
+static char today[8];
+
+static approved_t *find_approved(uint64_t h)
+{
+    for (int i = 0; i < MAX_APPROVED; i++)
+        if (APPROVED[i].used && !APPROVED[i].consumed && APPROVED[i].hash == h) return &APPROVED[i];
+    return NULL;
+}
+
+static int plant(void)
+{
+    if (plant_coid == -1) plant_coid = name_open(TD_PLANT_NAME, 0);
+    return plant_coid;
+}
+
+static int plant_status(td_arm_status_rep_t *rep)
+{
+    if (plant() == -1) return -1;
+    td_simple_req_t req;
+    td_hdr_init(&req.hdr, TD_MSG_ARM_STATUS, sizeof(req), ++seq);
+    if (td_send(plant_coid, &req, sizeof(req), rep, sizeof(*rep), 30 * MS) == -1) {
+        if (errno == ESRCH || errno == EBADF) { name_close(plant_coid); plant_coid = -1; }
+        return -1;
+    }
+    return 0;
+}
+
+static int plant_kit(td_kit_rep_t *rep)
+{
+    if (plant() == -1) return -1;
+    td_simple_req_t req;
+    td_hdr_init(&req.hdr, TD_MSG_KIT_READ, sizeof(req), ++seq);
+    return td_send(plant_coid, &req, sizeof(req), rep, sizeof(*rep), 30 * MS);
+}
+
+static void plant_stop(void)
+{
+    if (plant() == -1) { td_log("interlock", "stop_failed", "reason=plant_unreachable"); return; }
+    td_arm_cmd_req_t req;
+    td_ack_rep_t rep;
+    memset(&req, 0, sizeof(req));
+    td_hdr_init(&req.hdr, TD_MSG_ARM_CMD, sizeof(req), ++seq);
+    req.op = TD_ARM_STOP;
+    int r = td_send(plant_coid, &req, sizeof(req), &rep, sizeof(rep), 30 * MS);
+    td_log("interlock", "plant_stop", "result=%d", r == 0 ? rep.status : errno);
+}
+
+static int scale_read(td_scale_sample_t *s)
+{
+    if (scale_fd == -1) scale_fd = open(TD_SCALE_PATH, O_RDONLY);
+    if (scale_fd == -1) return -1;
+    int r = devctl(scale_fd, TD_DCMD_SCALE_READ, s, sizeof(*s), NULL);
+    if (r != EOK) { close(scale_fd); scale_fd = -1; return -1; }
+    return 0;
+}
+
+/* Gather inputs for a given order hash from independent sources. */
+static void gather(uint64_t hash, td_ilk_inputs_t *in, char *kit_detail, size_t kn)
+{
+    memset(in, 0, sizeof(*in));
+    in->request_hash = hash;
+    approved_t *a = find_approved(hash);
+    if (!a && K.state == TD_ILK_ARMED && hash == K.order_hash) {
+        /* while armed the approval is held for the current order (consumed only at DISARM) */
+        for (int i = 0; i < MAX_APPROVED; i++) if (APPROVED[i].used && APPROVED[i].hash == hash) a = &APPROVED[i];
+    }
+    in->rule_pass_hash = a ? a->hash : 0;
+
+    td_kit_rep_t kit;
+    if (a && plant_kit(&kit) == 0) {
+        const char *why = td_kit_check(&a->order, kit.drug, kit.diluent, today);
+        in->kit_ok = why == NULL;
+        snprintf(kit_detail, kn, "%s", why ? why : "kit ok");
+    } else {
+        snprintf(kit_detail, kn, "%s", a ? "kit unreadable" : "no approved order");
+    }
+    td_arm_status_rep_t st;
+    in->sash_closed = plant_status(&st) == 0 && st.sash_closed;
+    td_scale_sample_t s;
+    if (scale_read(&s) == 0) { in->scale_valid = (s.flags == TD_SCALE_F_VALID); in->scale_age_ns = s.age_ns; }
+    uint64_t now = td_now_ns();
+    in->hb_age_ns = last_hb_ns ? now - last_hb_ns : UINT64_MAX;
+}
+
+static void fill(td_ilk_rep_t *rep, uint32_t reasons, const char *detail)
+{
+    rep->ilk_state = K.state;
+    rep->reasons = reasons;
+    rep->permit_seq = K.permit_seq;
+    rep->order_hash = K.order_hash;
+    rep->permit_expiry_ns = K.permit_expiry_ns;
+    rep->n_arms = K.n_arms; rep->n_trips = K.n_trips;
+    rep->n_permit_ok = K.n_permit_ok; rep->n_permit_denied = K.n_permit_denied;
+    rep->n_identity_rejects = n_identity_rejects;
+    if (detail) snprintf(rep->detail, sizeof(rep->detail), "%s", detail);
+}
+
+static int allowed(rcvid_t rcvid, const struct _msg_info *info, const char *names, const char *what)
+{
+    if (td_sender_is(info->pid, names)) return 1;
+    char exe[128];
+    n_identity_rejects++;
+    td_log("interlock", "identity_reject", "msg=%s pid=%d exe=\"%s\" allowed=\"%s\"", what, info->pid,
+           td_sender_exe(info->pid, exe, sizeof(exe)), names);
+    MsgError(rcvid, EPERM);
+    return 0;
+}
+
+static void supervise(void)
+{
+    if (K.state != TD_ILK_ARMED) return;
+    td_ilk_inputs_t in;
+    char kd[64];
+    gather(K.order_hash, &in, kd, sizeof(kd));
+    uint32_t v = td_ilk_supervise(&K, &in, &LIM, td_now_ns());
+    if (v) {
+        char rs[160];
+        td_log("interlock", "trip", "reasons=%s kit=\"%s\" order_hash=0x%016" PRIx64, td_ilk_reason_str(v, rs, sizeof(rs)), kd, K.order_hash);
+        plant_stop();
+    }
+}
+
+int main(int argc, char **argv)
+{
+    int c;
+    while ((c = getopt(argc, argv, "d:t:")) != -1) {
+        switch (c) {
+        case 'd': snprintf(today, sizeof(today), "%s", optarg); break;   /* YYYY-MM for expiry checks */
+        case 't': tolerance_ppm = atoi(optarg); break;
+        default: fprintf(stderr, "usage: %s [-d YYYY-MM] [-t tolerance_ppm]\n", argv[0]); return EXIT_FAILURE;
+        }
+    }
+    if (!today[0]) {
+        time_t t = time(NULL);
+        struct tm tm;
+        localtime_r(&t, &tm);
+        strftime(today, sizeof(today), "%Y-%m", &tm);
+    }
+    td_ilk_init(&K);
+    name_attach_t *att = name_attach(NULL, TD_ILK_NAME, 0);
+    if (!att) { perror("interlock: name_attach"); return EXIT_FAILURE; }
+    if (td_tick_timer(att->chid, TICK_NS) == -1) { perror("interlock: timer"); return EXIT_FAILURE; }
+    td_log("interlock", "start", "state=%s tick_ms=%llu max_hb_ms=%llu max_scale_age_ms=%llu permit_ttl_ms=%llu today=%s tolerance_ppm=%d",
+           td_ilk_state_str(K.state), TICK_NS / MS, LIM.max_hb_age_ns / MS, LIM.max_scale_age_ns / MS,
+           LIM.permit_ttl_ns / MS, today, tolerance_ppm);
+
+    for (;;) {
+        rx_buf_t msg;
+        struct _msg_info info;
+        struct _pulse pulse;
+        size_t len;
+        rcvid_t rcvid = td_server_receive(att->chid, &msg, sizeof(msg), &info, &pulse, &len, "interlock");
+        if (rcvid == -1) { perror("interlock: MsgReceive"); break; }
+        if (rcvid == 0) { if (pulse.code == TD_PULSE_TICK) supervise(); continue; }
+
+        uint64_t now = td_now_ns();
+        td_ilk_rep_t rep;
+        td_reply_prep(&rep, sizeof(rep), &msg.hdr);
+        char rs[160];
+
+        switch (msg.hdr.type) {
+        case TD_MSG_RULE_RESULT: {
+            if (!allowed(rcvid, &info, "rules", "rule_result")) break;
+            td_ack_rep_t ack;
+            td_reply_prep(&ack, sizeof(ack), &msg.hdr);
+            if (msg.rule.verdict == TD_VERDICT_PASS && msg.rule.order_hash == td_order_hash(&msg.rule.order)) {
+                int slot = -1;
+                for (int i = 0; i < MAX_APPROVED; i++) if (!APPROVED[i].used || APPROVED[i].consumed) { slot = i; break; }
+                if (slot < 0) slot = 0;
+                APPROVED[slot] = (approved_t){ .used = 1, .consumed = 0, .hash = msg.rule.order_hash, .order = msg.rule.order };
+                td_log("interlock", "rule_pass", "order=%s order_hash=0x%016" PRIx64, msg.rule.order.order_id, msg.rule.order_hash);
+            } else {
+                ack.status = EINVAL;
+                td_log("interlock", "rule_result_ignored", "order=%s verdict=%u", msg.rule.order.order_id, msg.rule.verdict);
+            }
+            MsgReply(rcvid, EOK, &ack, sizeof(ack));
+            break;
+        }
+        case TD_MSG_ARM_REQUEST: {
+            if (!allowed(rcvid, &info, "controller", "arm_request")) break;
+            td_ilk_inputs_t in;
+            char kd[64];
+            gather(msg.oh.order_hash, &in, kd, sizeof(kd));
+            uint32_t b = td_ilk_try_arm(&K, &in, &LIM, now);
+            rep.status = b ? EPERM : EOK;
+            fill(&rep, b, kd);
+            MsgReply(rcvid, EOK, &rep, sizeof(rep));
+            td_log("interlock", b ? "arm_refused" : "armed", "order_hash=0x%016" PRIx64 " permit_seq=%u reasons=%s kit=\"%s\"",
+                   msg.oh.order_hash, K.permit_seq, td_ilk_reason_str(b, rs, sizeof(rs)), kd);
+            break;
+        }
+        case TD_MSG_HEARTBEAT:
+            if (!allowed(rcvid, &info, "controller", "heartbeat")) break;
+            last_hb_ns = now;
+            ctrl_state = msg.hb.ctrl_state;
+            fill(&rep, K.trip_reason, NULL);
+            MsgReply(rcvid, EOK, &rep, sizeof(rep));
+            break;
+        case TD_MSG_PERMIT_CHECK: {
+            if (!allowed(rcvid, &info, "arm_resmgr", "permit_check")) break;
+            uint32_t r = td_ilk_permit_check(&K, msg.permit.order_hash, msg.permit.permit_seq, now);
+            rep.status = r ? EPERM : EOK;
+            fill(&rep, r, NULL);
+            MsgReply(rcvid, EOK, &rep, sizeof(rep));
+            if (r) td_log("interlock", "permit_denied", "order_hash=0x%016" PRIx64 " permit_seq=%u reasons=%s",
+                          msg.permit.order_hash, msg.permit.permit_seq, td_ilk_reason_str(r, rs, sizeof(rs)));
+            break;
+        }
+        case TD_MSG_ILK_STATUS:
+            fill(&rep, K.state == TD_ILK_TRIPPED ? K.trip_reason : 0, NULL);
+            MsgReply(rcvid, EOK, &rep, sizeof(rep));
+            break;
+        case TD_MSG_ILK_RESET: {
+            if (!allowed(rcvid, &info, "tdctl", "ilk_reset")) break;
+            msg.reset.operator_id[TD_ID_LEN - 1] = 0;
+            uint32_t prior = K.trip_reason;
+            int r = td_ilk_reset(&K, msg.reset.operator_id);
+            rep.status = r ? EINVAL : EOK;
+            fill(&rep, prior, NULL);
+            MsgReply(rcvid, EOK, &rep, sizeof(rep));
+            td_log("interlock", r ? "reset_refused" : "reset", "operator=\"%s\" prior_reasons=%s state=%s",
+                   msg.reset.operator_id, td_ilk_reason_str(prior, rs, sizeof(rs)), td_ilk_state_str(K.state));
+            break;
+        }
+        case TD_MSG_DISARM: {
+            if (!allowed(rcvid, &info, "controller", "disarm")) break;
+            if (K.state == TD_ILK_ARMED && msg.oh.order_hash == K.order_hash) td_ilk_disarm(&K);
+            for (int i = 0; i < MAX_APPROVED; i++)
+                if (APPROVED[i].used && APPROVED[i].hash == msg.oh.order_hash) APPROVED[i].consumed = 1;
+            fill(&rep, 0, NULL);
+            MsgReply(rcvid, EOK, &rep, sizeof(rep));
+            td_log("interlock", "disarm", "order_hash=0x%016" PRIx64 " approval_consumed=1 state=%s", msg.oh.order_hash, td_ilk_state_str(K.state));
+            break;
+        }
+        case TD_MSG_VERIFY_MASS: {
+            if (!allowed(rcvid, &info, "controller", "verify_mass")) break;
+            td_verify_mass_rep_t vr;
+            td_reply_prep(&vr, sizeof(vr), &msg.hdr);
+            approved_t *a = NULL;
+            for (int i = 0; i < MAX_APPROVED; i++) if (APPROVED[i].used && APPROVED[i].hash == msg.oh.order_hash) a = &APPROVED[i];
+            td_scale_sample_t s;
+            int sr = scale_read(&s);
+            if (!a || K.state != TD_ILK_ARMED || K.order_hash != msg.oh.order_hash) vr.status = EPERM;
+            else if (sr != 0 || s.flags != TD_SCALE_F_VALID) { vr.status = EIO; vr.scale_flags = sr == 0 ? s.flags : 0; }
+            else {
+                /* independent software cross-check: expected from the APPROVED order, measured by the interlock's own read */
+                int64_t fluid = (int64_t)a->order.final_volume_ul * DENSITY_UG_PER_UL;
+                vr.expected_ug = SYRINGE_TARE_UG + fluid;
+                vr.measured_ug = s.mass_ug;
+                vr.tolerance_ug = fluid * tolerance_ppm / 1000000;
+                int64_t dev = vr.measured_ug - vr.expected_ug;
+                vr.pass = (dev < 0 ? -dev : dev) <= vr.tolerance_ug;
+                vr.scale_flags = s.flags;
+            }
+            MsgReply(rcvid, EOK, &vr, sizeof(vr));
+            td_log("interlock", "verify_mass", "order_hash=0x%016" PRIx64 " status=%d pass=%u expected_ug=%" PRId64 " measured_ug=%" PRId64
+                   " tolerance_ug=%" PRId64 " density=ASSUMED tare=SYNTHETIC", msg.oh.order_hash, vr.status, vr.pass, vr.expected_ug,
+                   vr.measured_ug, vr.tolerance_ug);
+            if (vr.status == EOK && !vr.pass) { td_ilk_trip(&K, TD_ILK_R_MASS); plant_stop(); }
+            break;
+        }
+        default:
+            MsgError(rcvid, ENOSYS);
+            break;
+        }
+        (void)ctrl_state;
+    }
+    return EXIT_FAILURE;
+}

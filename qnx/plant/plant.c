@@ -1,48 +1,77 @@
 /*
- * TrueDraw simulated plant (Phase C: load cell only).
+ * TrueDraw simulated plant: the physical cell, simulated.
  *
- * The plant stands in for the physical cell. It owns the "true" state of the world and
- * answers hardware-level requests from drivers over QNX message passing. Drivers never
- * see the true value directly: they get a measured value with noise and injected faults.
+ * Owns the "true" world: arm station, plunger, syringe contents, vials, sash, load cell.
+ * Drivers talk to it over QNX message passing exactly as they would talk to hardware;
+ * they get measurements (with noise and injected faults), never the truth directly.
+ * Motion is integrated lazily from CLOCK_MONOTONIC on every message, so time is real time.
  *
- * Channel: name_attach(NULL, TD_PLANT_NAME, 0) -> /dev/name/local/truedraw_plant.
- * Per the QNX 8.0 name_attach() docs that channel has _NTO_CHF_UNBLOCK, _NTO_CHF_DISCONNECT
- * and _NTO_CHF_COID_DISCONNECT set, so we handle the corresponding pulses.
+ * Channel: name_attach(NULL, TD_PLANT_NAME, 0). Per the QNX 8.0 docs that channel has
+ * _NTO_CHF_UNBLOCK/_DISCONNECT/_COID_DISCONNECT; td_server_receive() handles those pulses.
  *
- * All numbers here are synthetic simulation parameters, not clinical or metrological values.
+ * Every physical parameter here is SYNTHETIC (simulation only, not metrology or clinical data).
  */
 #include <errno.h>
-#include <stdarg.h>
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#include <sys/neutrino.h>
-#include <sys/iofunc.h>
-#include <sys/dispatch.h>
 
 #include "td_ipc.h"
 #include "td_qnx.h"
+#include "td_server.h"
+
+/* SYNTHETIC simulation parameters */
+#define MOVE_NS              (300ull * 1000000ull)  /* station-to-station travel time */
+#define PLUNGER_MAX_RATE     5000                    /* uL/s */
+#define SYRINGE_CAPACITY_UL  60000                   /* 60 mL syringe */
+#define SYRINGE_TARE_UG      20000000ll              /* 20.000 g empty syringe */
+#define DENSITY_UG_PER_UL    1000                    /* 1.000 g/mL "true" fluid density */
+#define DILUENT_VIAL_UL      100000                  /* 100 mL diluent container */
+#define FORCE_BASE_MN        1000
+#define FORCE_STUCK_MN       45000
 
 typedef union {
-    uint16_t            type;
-    struct _pulse       pulse;
-    td_hdr_t            hdr;
-    td_scale_read_req_t scale_read;
-    td_set_load_req_t   set_load;
-    td_set_fault_req_t  set_fault;
-    uint8_t             raw[256];
+    uint16_t                    type;
+    struct _pulse               pulse;
+    td_hdr_t                    hdr;
+    td_set_load_req_t           set_load;
+    td_set_fault_req_t          set_fault;
+    td_arm_cmd_req_t            arm;
+    td_load_kit_req_t           kit;
+    td_set_sash_req_t           sash;
+    td_set_plunger_fault_req_t  pfault;
+    uint8_t                     raw[512];
 } rx_buf_t;
 
 static struct {
-    int64_t  load_ug;          /* true mass on the pan */
-    int32_t  noise_ug;         /* +/- uniform noise amplitude */
-    uint32_t fault;            /* td_scale_fault_t */
+    /* scale */
+    int64_t  pan_extra_ug;     /* SET_LOAD: extra mass on the pan (test hook) */
+    int32_t  noise_ug;
+    uint32_t scale_fault;
     int32_t  drift_ug_per_s;
     uint64_t drift_start_ns;
-    uint32_t rng;              /* xorshift32 state: deterministic, seedable */
-} P = { .noise_ug = 2000, .rng = 0x5eed1234u };
+    uint32_t rng;
+    /* arm */
+    uint32_t station, target;
+    uint64_t move_end_ns;
+    int      moving;
+    /* plunger */
+    int      plunger_active, plunger_stuck;
+    int32_t  plunger_remaining_ul;  /* signed: + draw, - expel */
+    int32_t  plunger_rate;
+    uint64_t plunger_last_ns;
+    int64_t  plunger_frac;          /* sub-uL accumulator (uL * 1e9) */
+    int32_t  syringe_ul;
+    /* vials */
+    int32_t  diluent_vial_ul;
+    int32_t  drug_vial_ul;
+    char     drug_bc[TD_BARCODE_LEN], diluent_bc[TD_BARCODE_LEN];
+    /* sash, counters */
+    int      sash_closed;
+    uint32_t motion_cmds, stop_cmds;
+} P;
 
 static uint32_t xorshift32(void)
 {
@@ -51,111 +80,223 @@ static uint32_t xorshift32(void)
     return P.rng = x;
 }
 
+static void reset_world(void)
+{
+    P.station = P.target = TD_STN_HOME;
+    P.moving = 0;
+    P.plunger_active = 0;
+    P.plunger_remaining_ul = 0;
+    P.syringe_ul = 0;
+    P.diluent_vial_ul = P.diluent_bc[0] ? DILUENT_VIAL_UL : 0;
+    P.drug_vial_ul = 0;
+    P.pan_extra_ug = 0;
+    P.sash_closed = 1;
+    P.motion_cmds = P.stop_cmds = 0;
+}
+
+/* Advance arm and plunger to 'now'. */
+static void advance(uint64_t now)
+{
+    if (P.moving && now >= P.move_end_ns) { P.moving = 0; P.station = P.target; }
+    if (P.plunger_active) {
+        uint64_t dt = now - P.plunger_last_ns;
+        P.plunger_last_ns = now;
+        if (P.plunger_stuck) return;                       /* no progress; force stays high */
+        P.plunger_frac += (int64_t)P.plunger_rate * (int64_t)dt;
+        int32_t step = (int32_t)(P.plunger_frac / 1000000000ll);
+        P.plunger_frac -= (int64_t)step * 1000000000ll;
+        int32_t want = P.plunger_remaining_ul > 0 ? P.plunger_remaining_ul : -P.plunger_remaining_ul;
+        if (step > want) step = want;
+        if (P.plunger_remaining_ul > 0) {                 /* draw */
+            int32_t *src = P.station == TD_STN_DILUENT ? &P.diluent_vial_ul : &P.drug_vial_ul;
+            int32_t liquid = step < *src ? step : *src;   /* an empty vial yields air, not liquid */
+            *src -= liquid;
+            P.syringe_ul += liquid;
+            P.plunger_remaining_ul -= step;
+        } else {                                          /* expel into the drug vial */
+            int32_t liquid = step < P.syringe_ul ? step : P.syringe_ul;
+            P.syringe_ul -= liquid;
+            P.drug_vial_ul += liquid;
+            P.plunger_remaining_ul += step;
+        }
+        if (P.plunger_remaining_ul == 0) P.plunger_active = 0;
+    }
+}
+
+static int64_t pan_mass_ug(void)
+{
+    int64_t m = P.pan_extra_ug;
+    if (!P.moving && P.station == TD_STN_SCALE) m += SYRINGE_TARE_UG + (int64_t)P.syringe_ul * DENSITY_UG_PER_UL;
+    return m;
+}
+
 static int64_t measure(uint64_t now)
 {
-    int64_t m = P.load_ug;
-    if (P.noise_ug > 0)
-        m += (int64_t)(xorshift32() % (2u * (uint32_t)P.noise_ug + 1u)) - P.noise_ug;
-    if (P.fault == TD_FAULT_DRIFT)
+    int64_t m = pan_mass_ug();
+    if (P.noise_ug > 0) m += (int64_t)(xorshift32() % (2u * (uint32_t)P.noise_ug + 1u)) - P.noise_ug;
+    if (P.scale_fault == TD_FAULT_DRIFT)
         m += (int64_t)P.drift_ug_per_s * (int64_t)((now - P.drift_start_ns) / 1000000ull) / 1000;
     return m;
 }
 
-static void log_ev(const char *ev, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
-static void log_ev(const char *ev, const char *fmt, ...)
+static int32_t force_mn(void)
 {
-    va_list ap;
-    printf("plant t_ns=%" PRIu64 " ev=%s ", td_now_ns(), ev);
-    va_start(ap, fmt); vprintf(fmt, ap); va_end(ap);
-    putchar('\n');
-    fflush(stdout);
+    if (!P.plunger_active) return 0;
+    return P.plunger_stuck ? FORCE_STUCK_MN : FORCE_BASE_MN + P.plunger_rate / 5;
+}
+
+static int arm_cmd(const td_arm_cmd_req_t *c, uint64_t now, int from_interlock)
+{
+    if (c->op == TD_ARM_STOP) {
+        P.plunger_active = 0; P.plunger_remaining_ul = 0;
+        if (P.moving) { P.moving = 0; P.station = P.target; }   /* simplification: stop at nearest station */
+        P.stop_cmds++;
+        return EOK;
+    }
+    if (from_interlock) return EPERM;                           /* interlock may only stop */
+    if (P.moving || P.plunger_active) return EBUSY;
+    if (c->op == TD_ARM_MOVE) {
+        if (c->station >= TD_STN_COUNT) return EINVAL;
+        P.target = c->station;
+        P.moving = 1;
+        P.move_end_ns = now + MOVE_NS;
+        P.motion_cmds++;
+        return EOK;
+    }
+    if (c->op == TD_ARM_PLUNGER) {
+        if (c->delta_ul == 0 || c->rate_ul_s <= 0 || c->rate_ul_s > PLUNGER_MAX_RATE) return EINVAL;
+        if (c->delta_ul > 0 && P.station != TD_STN_DILUENT && P.station != TD_STN_DRUG) return EINVAL;
+        if (c->delta_ul < 0 && P.station != TD_STN_DRUG) return EINVAL;
+        if (c->delta_ul > 0 && P.syringe_ul + c->delta_ul > SYRINGE_CAPACITY_UL) return EINVAL;
+        P.plunger_active = 1;
+        P.plunger_remaining_ul = c->delta_ul;
+        P.plunger_rate = c->rate_ul_s;
+        P.plunger_last_ns = now;
+        P.plunger_frac = 0;
+        P.motion_cmds++;
+        return EOK;
+    }
+    return EINVAL;
 }
 
 int main(int argc, char **argv)
 {
     int c;
+    P.noise_ug = 2000;
+    P.rng = 0x5eed1234u;
     while ((c = getopt(argc, argv, "s:n:")) != -1) {
         switch (c) {
         case 's': P.rng = (uint32_t)strtoul(optarg, NULL, 0); if (!P.rng) P.rng = 1; break;
         case 'n': P.noise_ug = atoi(optarg); if (P.noise_ug < 0) P.noise_ug = 0; break;
-        default:
-            fprintf(stderr, "usage: %s [-s seed] [-n noise_ug]\n", argv[0]);
-            return EXIT_FAILURE;
+        default: fprintf(stderr, "usage: %s [-s seed] [-n noise_ug]\n", argv[0]); return EXIT_FAILURE;
         }
     }
+    reset_world();
 
     name_attach_t *att = name_attach(NULL, TD_PLANT_NAME, 0);
     if (att == NULL) { perror("plant: name_attach"); return EXIT_FAILURE; }
-    log_ev("start", "name=%s chid=%d noise_ug=%d ipc_version=%u", TD_PLANT_NAME, att->chid, P.noise_ug, TD_IPC_VERSION);
+    td_log("plant", "start", "name=%s noise_ug=%d ipc_version=%u params=SYNTHETIC", TD_PLANT_NAME, P.noise_ug, TD_IPC_VERSION);
 
     for (;;) {
         rx_buf_t msg;
         struct _msg_info info;
-        rcvid_t rcvid = MsgReceive(att->chid, &msg, sizeof(msg), &info);
+        struct _pulse pulse;
+        size_t len;
+        rcvid_t rcvid = td_server_receive(att->chid, &msg, sizeof(msg), &info, &pulse, &len, "plant");
         if (rcvid == -1) { perror("plant: MsgReceive"); break; }
-
-        if (rcvid == 0) {                                   /* pulse */
-            switch (msg.pulse.code) {
-            case _PULSE_CODE_DISCONNECT:
-                ConnectDetach(msg.pulse.scoid);
-                break;
-            case _PULSE_CODE_UNBLOCK:
-                /* A REPLY-blocked client timed out (or was signalled). Let it go. */
-                MsgError((rcvid_t)msg.pulse.value.sival_long, ETIMEDOUT);
-                log_ev("unblock", "rcvid=%ld", msg.pulse.value.sival_long);
-                break;
-            default:
-                break;
-            }
-            continue;
-        }
-
-        if (msg.type <= _IO_MAX) { MsgError(rcvid, ENOSYS); continue; }   /* QNX system msg */
-
-        size_t received = (size_t)info.srcmsglen;
-        td_err_t e = (received > sizeof(msg)) ? TD_E_LENGTH : td_req_check(&msg, received);
-        if (e != TD_OK) {
-            log_ev("reject", "type=0x%04x len=%zu reason=\"%s\"", msg.type, received, td_err_str(e));
-            MsgError(rcvid, td_err_to_errno(e));
-            continue;
-        }
+        if (rcvid == 0) continue;
 
         uint64_t now = td_now_ns();
+        advance(now);
+        td_ack_rep_t ack;
+        td_reply_prep(&ack, sizeof(ack), &msg.hdr);
+
         switch (msg.hdr.type) {
         case TD_MSG_SCALE_READ: {
-            if (P.fault == TD_FAULT_DROPOUT)
-                break;  /* no reply: the client's timeout fires, we answer its UNBLOCK pulse */
+            if (P.scale_fault == TD_FAULT_DROPOUT) break;   /* no reply: client times out, UNBLOCK pulse frees it */
             td_scale_read_rep_t rep;
-            memset(&rep, 0, sizeof(rep));
-            td_hdr_init(&rep.hdr, TD_MSG_SCALE_READ | TD_REPLY_BIT, sizeof(rep), msg.hdr.seq);
+            td_reply_prep(&rep, sizeof(rep), &msg.hdr);
             rep.mass_ug = measure(now);
             rep.sample_ns = now;
             MsgReply(rcvid, EOK, &rep, sizeof(rep));
             break;
         }
-        case TD_MSG_SET_LOAD: {
-            P.load_ug = msg.set_load.load_ug;
-            td_ack_rep_t rep = {0};
-            td_hdr_init(&rep.hdr, TD_MSG_SET_LOAD | TD_REPLY_BIT, sizeof(rep), msg.hdr.seq);
-            MsgReply(rcvid, EOK, &rep, sizeof(rep));
-            log_ev("set_load", "load_ug=%" PRId64, P.load_ug);
+        case TD_MSG_SET_LOAD:
+            P.pan_extra_ug = msg.set_load.load_ug;
+            MsgReply(rcvid, EOK, &ack, sizeof(ack));
+            td_log("plant", "set_load", "load_ug=%" PRId64, P.pan_extra_ug);
             break;
-        }
-        case TD_MSG_SET_FAULT: {
-            td_ack_rep_t rep = {0};
-            td_hdr_init(&rep.hdr, TD_MSG_SET_FAULT | TD_REPLY_BIT, sizeof(rep), msg.hdr.seq);
-            if (msg.set_fault.fault > TD_FAULT_DRIFT) {
-                MsgError(rcvid, EINVAL);
-                log_ev("reject", "type=set_fault reason=\"unknown fault %u\"", msg.set_fault.fault);
-                break;
-            }
-            P.fault = msg.set_fault.fault;
+        case TD_MSG_SET_FAULT:
+            if (msg.set_fault.fault > TD_FAULT_DRIFT) { MsgError(rcvid, EINVAL); break; }
+            P.scale_fault = msg.set_fault.fault;
             P.drift_ug_per_s = msg.set_fault.drift_ug_per_s;
             P.drift_start_ns = now;
-            MsgReply(rcvid, EOK, &rep, sizeof(rep));
-            log_ev("set_fault", "fault=%u drift_ug_per_s=%d", P.fault, P.drift_ug_per_s);
+            MsgReply(rcvid, EOK, &ack, sizeof(ack));
+            td_log("plant", "set_fault", "fault=%u drift_ug_per_s=%d", P.scale_fault, P.drift_ug_per_s);
+            break;
+        case TD_MSG_ARM_CMD: {
+            int is_drv = td_sender_is(info.pid, "arm_resmgr");
+            int is_ilk = !is_drv && td_sender_is(info.pid, "interlock");
+            if (!is_drv && !is_ilk) {
+                td_log("plant", "identity_reject", "type=arm_cmd pid=%d", info.pid);
+                MsgError(rcvid, EPERM);
+                break;
+            }
+            int r = arm_cmd(&msg.arm, now, is_ilk);
+            ack.status = r;
+            MsgReply(rcvid, EOK, &ack, sizeof(ack));
+            td_log("plant", "arm_cmd", "from=%s op=%u station=%u delta_ul=%d rate=%d result=%d motion_cmds=%u",
+                   is_drv ? "arm_resmgr" : "interlock", msg.arm.op, msg.arm.station, msg.arm.delta_ul, msg.arm.rate_ul_s,
+                   r, P.motion_cmds);
             break;
         }
+        case TD_MSG_ARM_STATUS: {
+            td_arm_status_rep_t rep;
+            td_reply_prep(&rep, sizeof(rep), &msg.hdr);
+            rep.station = P.station; rep.target_station = P.target; rep.moving = (uint32_t)P.moving;
+            rep.plunger_active = (uint32_t)P.plunger_active; rep.plunger_stuck = (uint32_t)P.plunger_stuck;
+            rep.syringe_ul = P.syringe_ul; rep.plunger_remaining_ul = P.plunger_remaining_ul;
+            rep.force_mn = force_mn(); rep.sash_closed = (uint32_t)P.sash_closed;
+            rep.motion_cmds = P.motion_cmds; rep.stop_cmds = P.stop_cmds; rep.t_ns = now;
+            MsgReply(rcvid, EOK, &rep, sizeof(rep));
+            break;
+        }
+        case TD_MSG_KIT_READ: {
+            td_kit_rep_t rep;
+            td_reply_prep(&rep, sizeof(rep), &msg.hdr);
+            memcpy(rep.drug, P.drug_bc, TD_BARCODE_LEN);
+            memcpy(rep.diluent, P.diluent_bc, TD_BARCODE_LEN);
+            MsgReply(rcvid, EOK, &rep, sizeof(rep));
+            break;
+        }
+        case TD_MSG_LOAD_KIT:
+            memcpy(P.drug_bc, msg.kit.drug, TD_BARCODE_LEN);       P.drug_bc[TD_BARCODE_LEN - 1] = 0;
+            memcpy(P.diluent_bc, msg.kit.diluent, TD_BARCODE_LEN); P.diluent_bc[TD_BARCODE_LEN - 1] = 0;
+            P.diluent_vial_ul = P.diluent_bc[0] ? DILUENT_VIAL_UL : 0;
+            P.drug_vial_ul = 0;
+            MsgReply(rcvid, EOK, &ack, sizeof(ack));
+            td_log("plant", "load_kit", "drug=\"%s\" diluent=\"%s\"", P.drug_bc, P.diluent_bc);
+            break;
+        case TD_MSG_SET_SASH:
+            P.sash_closed = msg.sash.closed ? 1 : 0;
+            MsgReply(rcvid, EOK, &ack, sizeof(ack));
+            td_log("plant", "sash", "closed=%d", P.sash_closed);
+            break;
+        case TD_MSG_SET_PLUNGER_FAULT:
+            P.plunger_stuck = msg.pfault.stuck ? 1 : 0;
+            MsgReply(rcvid, EOK, &ack, sizeof(ack));
+            td_log("plant", "plunger_fault", "stuck=%d", P.plunger_stuck);
+            break;
+        case TD_MSG_PLANT_RESET:
+            reset_world();
+            P.scale_fault = TD_FAULT_NONE;
+            P.plunger_stuck = 0;
+            MsgReply(rcvid, EOK, &ack, sizeof(ack));
+            td_log("plant", "reset", "kit_kept=1");
+            break;
+        default:
+            MsgError(rcvid, ENOSYS);
+            break;
         }
     }
     name_detach(att, 0);
