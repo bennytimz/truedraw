@@ -1,12 +1,14 @@
+import { lazy, Suspense } from "react";
 import type { Telemetry } from "./types";
 import { ok } from "./telemetry";
 import { Panel, Pill, Row, Val, Origin } from "./ui";
 
+const Twin = lazy(() => import("./twin/Twin"));   // three.js is loaded only when the 3D view is opened
 const STATIONS = ["HOME", "DILUENT", "DRUG", "SCALE"];
 const FORCE_LIMIT_MN = 30000; // interlock force limit (engineering value, qnx/interlock/interlock.c)
 const HIST = ["<50 µs", "<100 µs", "<250 µs", "<500 µs", "<1 ms", "<2 ms", "<5 ms", "≥5 ms"];
 
-export function Cell({ t, stale }: { t: Telemetry; stale: boolean }) {
+export function Cell({ t, stale, view3d, setView3d }: { t: Telemetry; stale: boolean; view3d: boolean; setView3d: (on: boolean) => void }) {
   const arm = ok(t.arm) ? t.arm : undefined;
   const sc = ok(t.scale) ? t.scale : undefined;
   const c = ok(t.ctrl) ? t.ctrl : undefined;
@@ -14,8 +16,15 @@ export function Cell({ t, stale }: { t: Telemetry; stale: boolean }) {
   const nd = (x: { ok: number; errno?: number } | undefined) => (!x ? "no line" : x.ok ? undefined : `errno ${(x as { errno: number }).errno}`);
   return (
     <div className="grid cell-grid">
-      <Panel title="Simulated cell" dark right={<span className="muted">2D view of telemetry from QNX · no motion is computed here</span>}>
-        <CellSvg t={t} stale={stale} />
+      <Panel title="Simulated cell" dark right={
+        <span className="view-right">
+          <span className="muted">{view3d ? "3D view of telemetry from QNX" : "2D view of telemetry from QNX"} · no motion is computed here</span>
+          <span className="seg" role="group" aria-label="View">
+            <button className={!view3d ? "on" : ""} onClick={() => setView3d(false)}>2D</button>
+            <button className={view3d ? "on" : ""} onClick={() => setView3d(true)}>3D</button>
+          </span>
+        </span>}>
+        {view3d ? <Suspense fallback={<p className="muted small">Loading 3D view…</p>}><Twin t={t} stale={stale} /></Suspense> : <CellSvg t={t} stale={stale} />}
       </Panel>
       <div className="stack">
         <Panel title="Control and safety">

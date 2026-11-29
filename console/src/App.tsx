@@ -14,10 +14,13 @@ const DISCLAIMER = "TrueDraw is a research prototype built for the QNX Global Ha
 
 export default function App() {
   const slug = (x: string) => x.toLowerCase().replace(/[^a-z]+/g, "-").replace(/-$/, "");
-  const fromHash = () => SCREENS.find((x) => slug(x) === location.hash.slice(1)) ?? "Cell";
+  const hashParts = () => location.hash.slice(1).split("/");       // "#cell/3d" opens the Cell screen on the 3D view
+  const fromHash = () => SCREENS.find((x) => slug(x) === hashParts()[0]) ?? "Cell";
   const [screen, setScreenState] = useState<Screen>(fromHash());
-  const setScreen = (x: Screen) => { location.hash = slug(x); setScreenState(x); };
-  useEffect(() => { const f = () => setScreenState(fromHash()); addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
+  const [view3d, setView3dState] = useState(hashParts()[1] === "3d");   // 2D is always the default
+  const setScreen = (x: Screen) => { location.hash = slug(x); setScreenState(x); setView3dState(false); };
+  const setView3d = (on: boolean) => { location.hash = on ? "cell/3d" : "cell"; setView3dState(on); };
+  useEffect(() => { const f = () => { setScreenState(fromHash()); setView3dState(hashParts()[1] === "3d"); }; addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
   const { t, ageMs } = useTelemetry();
   const [orders, setOrders] = useState<Order[]>([]);
   const [busy0, setBusy] = useState(false);
@@ -53,7 +56,7 @@ export default function App() {
       <main>
         {screen === "Order queue" && <Queue orders={orders} t={t} stale={stale} run={run} busy={busy} last={last} />}
         {screen === "Verify" && <Verify orders={orders} run={run} busy={busy} last={last} rx={rx} />}
-        {screen === "Cell" && <Cell t={t} stale={stale} />}
+        {screen === "Cell" && <Cell t={t} stale={stale} view3d={view3d} setView3d={setView3d} />}
         {screen === "Fault lab" && <FaultLab t={t} stale={stale} run={run} busy={busy} history={history} />}
         {screen === "Certificate & replay" && <Audit />}
       </main>

@@ -78,3 +78,39 @@ pre.src { font-family: Georgia, serif; font-size: 14px; line-height: 1.5; }
 .pill.inferred { color: var(--ink); background: #fff; border: 1px dashed #9aa8b1; }
 pre.src mark { background: var(--amber-bg); color: var(--ink); outline: 1px solid #f0d8ac; border-radius: 2px; }
 q { font-family: Georgia, serif; }
+
+/* ---- 3D twin ---- */
+.view-right { display: inline-flex; gap: 12px; align-items: center; }
+.seg { display: inline-flex; border: 1px solid var(--dark-line); border-radius: 6px; overflow: hidden; }
+.seg button { background: transparent; color: var(--dark-muted); border: 0; padding: 4px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+.seg button.on { background: var(--teal-d); color: #06201c; font-weight: 600; }
+.panel:not(.dark) .seg { border-color: var(--line); } .panel:not(.dark) .seg button { color: var(--muted); }
+.twin { position: relative; border-radius: 8px; overflow: hidden; background: var(--dark); }
+.twin canvas { display: block; width: 100%; height: clamp(340px, 62vh, 620px); }
+.twin-top { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; gap: 10px; justify-content: space-between; flex-wrap: wrap; pointer-events: none; }
+.twin-top > * { pointer-events: auto; background: rgba(15, 26, 34, .82); }
+.seg-btn { border: 1px solid var(--dark-line); color: var(--dark-muted); border-radius: 6px; padding: 4px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+.seg-btn.on { color: var(--teal-d); border-color: var(--teal-d); }
+.twin-hud { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 8px 12px; border-top: 1px solid var(--dark-line); background: var(--dark-2); color: var(--dark-ink); font-size: 12px; font-variant-numeric: tabular-nums; }
+.twin-hud i { font-style: normal; color: var(--dark-muted); margin-right: 6px; }
+.fault-txt { color: var(--red-d); }
+.twin-stale { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 8px 14px; border: 1px solid var(--dark-line); border-radius: 6px; background: rgba(15, 26, 34, .9); color: var(--dark-ink); font-weight: 600; font-size: 13px; }
+.twin-err { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--dark-ink); background: var(--dark); }
+.twin-foot { margin: 0; padding: 8px 12px 10px; font-size: 11px; line-height: 1.45; color: var(--dark-muted); }
+
+
+/* ---- phones (the read-only view is meant to be opened on one) ---- */
+@media (max-width: 700px) {
+  body, .app { overflow-x: hidden; }
+  .top { flex-wrap: wrap; gap: 6px 12px; padding: 8px 12px; position: static; }
+  nav { order: 3; flex: 1 1 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  nav button { white-space: nowrap; padding: 8px 10px; font-size: 13px; }
+  .status { flex-wrap: wrap; gap: 4px 8px; margin-left: auto; font-size: 12px; }
+  main { padding: 12px; }
+  .foot { padding: 10px 12px; }
+  .view-right .muted { display: none; }
+  .panel { padding: 12px; }
+  .twin canvas { height: min(100vw, 62vh); }
+  .twin-top { flex-wrap: nowrap; }
+  .twin-top .seg button, .seg-btn { padding: 6px 8px; }
+}

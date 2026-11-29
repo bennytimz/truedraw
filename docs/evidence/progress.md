@@ -343,3 +343,23 @@ Append-only. One entry per gate: files changed, commands run, target used, test 
   - It did not reproduce in 6 reruns, including one with the host CPU saturated by 6 busy loops.
   - The test infrastructure now prints the target logs on any failure. If it recurs, we will have the reason.
   - Until it is explained: do not run heavy host work while the cell is being tested or demoed.
+
+## 2026-11-29: 3D twin ✅ (Three.js, drawn only from telemetry)
+
+- **Built:** `console/src/twin/` (geometry, sample track, scene, React wrapper). Open it with the Cell screen's 2D/3D toggle or `#cell/3d`; 2D stays the default. Three.js is a lazily loaded chunk, so the default page is still about 55 kB gzipped; the 3D chunk adds about 126 kB gzipped.
+- **Scene:** cabinet with a glass sash, SCARA arm, vial rack with labelled vials, syringe with a visible fill level, scale with a live readout, output tray.
+  - Labels come from the kit barcodes in telemetry. The plant models two vial slots (drug and diluent), so the rack shows two, not three. The diluent in the sourced library is NaCl 0.9 %, not WFI, so no WFI vial is drawn.
+- **Real telemetry only:**
+  - Joint angles come from the plant's simulated joints (see the entry above).
+  - Interlock state is the cabinet lighting: teal ARMED, amber INHIBITED, red TRIPPED, grey when stale.
+  - Faults flash the affected part: plunger (FORCE or stuck), scale (fault or stale), sash (open), vial labels (KIT refusal).
+  - The displayed numbers are the raw newest sample.
+  - Geometry runs about 0.2 s behind and moves between two consecutive real samples. It never extrapolates, and it freezes under a STALE banner when the link drops. A footnote says so.
+- **Cameras:** overview, syringe (follows the tool), scale, vial rack (Lidocaine Test), plus a slow orbit.
+- **Performance design:** 30 fps cap, paused when the tab is hidden or the canvas is off-screen, pixel ratio capped at 1.5.
+- **Verified:**
+  - `tests/host/test_geometry.py` (6 checks): the twin's copy of the arm constants equals the plant's, and forward kinematics reproduce the documented station positions.
+  - Screenshots of all five screens, the four camera presets, four live fault states (plunger, sash, scale dropout, lidocaine wrong-vial) and phone-sized portrait views are in `docs/evidence/screenshots/`.
+  - The headless Chromium used for them renders WebGL in SOFTWARE (SwiftShader), so the fps it reports is not a GPU figure.
+- **Phone layout fixed along the way:** the console was desktop-only. The header overflowed a phone screen and the 3D toggle was clipped. That is fixed with responsive CSS, and the canvas is now square on phones.
+- **Staleness on a phone:** the console compared the bridge's clock with the browser's. It now uses the browser's own arrival time, so a phone clock that is off by seconds no longer shows live data as STALE.
