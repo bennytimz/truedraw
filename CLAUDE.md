@@ -1443,3 +1443,15 @@ foundations.
 before the 3D twin. Measure before making claims.**
 
 *End of handoff.*
+
+------------------------------------------------------------------------
+
+# Addendum — founder decisions (recorded by the agent)
+
+-   **2026-11-29 — Supervisor: QNX SLM, not HAM.** HAM's documentation ships with the installed QNX SDP 8.0, but its
+    binary, library and header (`ham`, `libham`, `<ha/ham.h>`) are **not installed** in this SDP. QNX SLM (System Launch
+    and Monitor) supervises and restarts the controller (`qnx/tools/td_start.sh`, type `td_supervisor_t`). HAM may be
+    added later via the QNX Software Center. The supervisor is launched in one place only, so it stays swappable.
+    Wherever this brief says "HAM", read "the process supervisor (currently SLM)".
+-   **2026-11-29 — Clinical record S1 ceftriaxone REVIEWED** (approved with changes) by the founder; see
+    `docs/clinical/sources.md` review log.

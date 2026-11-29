@@ -203,3 +203,14 @@ Append-only. One entry per gate: files changed, commands run, target used, test 
 - Limits:
   - SIGKILLing QEMU only models loss of data the guest had not flushed. It does not model a physical disk's volatile cache or torn sectors.
   - After the reboot the simulated plant starts empty. Reconciliation still quarantines, because the order was open in the journal.
+
+## 2026-11-29 — Phase F part 3: replay + certificate export ✅
+
+- New `tools/replay.py` (host, read-only).
+  - It re-verifies the journal hash chain with an **independent** Python implementation of the same chain.
+  - It writes `replay.json` (a per-order event timeline and outcome) and a certificate (JSON + HTML) for each order that reached the cross-check.
+  - Certificates carry the disclaimer, the "research simulation artifact" status, "density ASSUMED", the tolerance basis, and an audit reference (journal sequence number and hash).
+- Run against the target after a full test run: 101 records, `chain_ok=True`, 12 orders, 4 certificates (normal orders PASS, foreign-mass orders FAIL).
+- `docs/clinical/gravimetric-model.md` sets out the formulas, the assumptions with reasons, and what the check can and cannot detect.
+- CLAUDE.md addendum records the founder's SLM-not-HAM decision.
+- The certificate has no QR code yet.
