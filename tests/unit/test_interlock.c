@@ -12,6 +12,7 @@ int main(void)
     td_ilk_inputs_t good = { .rule_pass_hash = 0xABCD, .request_hash = 0xABCD, .kit_ok = 1, .sash_closed = 1,
                              .scale_valid = 1, .scale_age_ns = 10 * MS, .hb_age_ns = 10 * MS };
     td_ilk_inputs_t in;
+    char buf0[64];
     td_ilk_init(&k);
     CHECK(k.state == TD_ILK_INHIBITED);
 
@@ -53,6 +54,25 @@ int main(void)
     in = good; in.hb_age_ns = 300 * MS;
     CHECK(td_ilk_supervise(&k, &in, &lim, 2100 * MS) == TD_ILK_R_HB_STALE && k.state == TD_ILK_TRIPPED);
     td_ilk_reset(&k, "OP");
+    /* F5 support: plunger over-force trips (only while the plunger moves); limit at the boundary passes */
+    lim.max_force_mn = 30000;
+    td_ilk_try_arm(&k, &good, &lim, 2200 * MS);
+    in = good; in.plunger_active = 0; in.force_mn = 45000;
+    CHECK(td_ilk_supervise(&k, &in, &lim, 2210 * MS) == 0 && k.state == TD_ILK_ARMED);
+    in = good; in.plunger_active = 1; in.force_mn = 30000;
+    CHECK(td_ilk_supervise(&k, &in, &lim, 2220 * MS) == 0 && k.state == TD_ILK_ARMED);
+    in = good; in.plunger_active = 1; in.force_mn = 30001;
+    CHECK(td_ilk_supervise(&k, &in, &lim, 2230 * MS) == TD_ILK_R_FORCE && k.state == TD_ILK_TRIPPED);
+    td_ilk_reset(&k, "OP");
+    /* controller reporting a safety state revokes the permit */
+    td_ilk_try_arm(&k, &good, &lim, 2300 * MS);
+    in = good; in.ctrl_safety_state = 1;
+    CHECK(td_ilk_supervise(&k, &in, &lim, 2310 * MS) == TD_ILK_R_CTRL_STOP && k.state == TD_ILK_TRIPPED);
+    CHECK(td_ilk_permit_check(&k, 0xABCD, k.permit_seq, 2311 * MS) & TD_ILK_R_TRIPPED);
+    CHECK(td_ilk_try_arm(&k, &in, &lim, 2320 * MS) == TD_ILK_R_TRIPPED);
+    td_ilk_reset(&k, "OP");
+    CHECK(td_ilk_try_arm(&k, &in, &lim, 2330 * MS) == TD_ILK_R_CTRL_STOP && k.state == TD_ILK_INHIBITED);
+    CHECK(!strcmp(td_ilk_reason_str(TD_ILK_R_FORCE | TD_ILK_R_CTRL_STOP, buf0, sizeof(buf0)), "FORCE|CTRL_STOP"));
     /* normal disarm */
     td_ilk_try_arm(&k, &good, &lim, 3000 * MS); td_ilk_disarm(&k);
     CHECK(k.state == TD_ILK_INHIBITED && td_ilk_permit_check(&k, 0xABCD, 3, 3001 * MS) != 0);

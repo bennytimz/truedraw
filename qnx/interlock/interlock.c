@@ -26,6 +26,7 @@
 #include "td_server.h"
 #include "td_scale_dev.h"
 #include "td_interlock.h"
+#include "td_sm.h"
 
 #define MS 1000000ull
 #define TICK_NS         (50 * MS)
@@ -48,7 +49,10 @@ typedef union {
 typedef struct { int used, consumed; uint64_t hash; td_order_t order; } approved_t;
 
 static td_ilk_t K;
-static td_ilk_limits_t LIM = { .max_scale_age_ns = 500 * MS, .max_hb_age_ns = 300 * MS, .permit_ttl_ns = 500 * MS };
+/* Engineering thresholds (not clinical). max_force_mn is the interlock's own limit, set above the controller's
+ * 20 000 mN so the controller normally stops first; the interlock trips if it does not. */
+static td_ilk_limits_t LIM = { .max_scale_age_ns = 500 * MS, .max_hb_age_ns = 300 * MS, .permit_ttl_ns = 500 * MS,
+                               .max_force_mn = 30000 };
 static approved_t APPROVED[MAX_APPROVED];
 static int plant_coid = -1, scale_fd = -1;
 static uint32_t seq;
@@ -133,7 +137,11 @@ static void gather(uint64_t hash, td_ilk_inputs_t *in, char *kit_detail, size_t 
         snprintf(kit_detail, kn, "%s", a ? "kit unreadable" : "no approved order");
     }
     td_arm_status_rep_t st;
-    in->sash_closed = plant_status(&st) == 0 && st.sash_closed;
+    int ps = plant_status(&st) == 0;
+    in->sash_closed = ps && st.sash_closed;
+    in->plunger_active = ps ? (int)st.plunger_active : 1;   /* unreadable plant: assume moving */
+    in->force_mn = ps ? st.force_mn : INT32_MAX;
+    in->ctrl_safety_state = td_sm_is_safety(ctrl_state);
     td_scale_sample_t s;
     if (scale_read(&s) == 0) { in->scale_valid = (s.flags == TD_SCALE_F_VALID); in->scale_age_ns = s.age_ns; }
     uint64_t now = td_now_ns();
@@ -199,9 +207,9 @@ int main(int argc, char **argv)
     if (!att) { perror("interlock: name_attach"); return EXIT_FAILURE; }
     if (td_tick_timer(att->chid, TICK_NS) == -1) { perror("interlock: timer"); return EXIT_FAILURE; }
     td_identity_init("interlock");
-    td_log("interlock", "start", "state=%s tick_ms=%llu max_hb_ms=%llu max_scale_age_ms=%llu permit_ttl_ms=%llu today=%s tolerance_ppm=%d",
+    td_log("interlock", "start", "state=%s tick_ms=%llu max_hb_ms=%llu max_scale_age_ms=%llu permit_ttl_ms=%llu today=%s tolerance_ppm=%d max_force_mn=%d",
            td_ilk_state_str(K.state), TICK_NS / MS, LIM.max_hb_age_ns / MS, LIM.max_scale_age_ns / MS,
-           LIM.permit_ttl_ns / MS, today, tolerance_ppm);
+           LIM.permit_ttl_ns / MS, today, tolerance_ppm, LIM.max_force_mn);
 
     for (;;) {
         rx_buf_t msg;
@@ -322,7 +330,6 @@ int main(int argc, char **argv)
             MsgError(rcvid, ENOSYS);
             break;
         }
-        (void)ctrl_state;
     }
     return EXIT_FAILURE;
 }

@@ -35,6 +35,8 @@
 #define STEP_TIMEOUT_NS     (20000 * MS)
 #define SETTLE_NS           (200 * MS)
 #define ARM_RETRY_NS        (1000 * MS)
+#define STABLE_WINDOW_NS    (500 * MS)  /* weighing: the scale must be stable over this window ...           */
+#define STABLE_SPREAD_UG    20000       /* ... max-min <= 20 mg (engineering threshold; plant noise is +-2 mg) */
 
 static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
 static td_sm_t SM;
@@ -54,11 +56,13 @@ static struct {
     int      step;
     uint64_t step_start_ns, state_entry_ns, next_poll_ns;
     int      cmd_sent;
+    int32_t  plunger_target_ul;   /* syringe volume a plunger step must reach to count as done */
     td_arm_dev_status_t arm;
     int      arm_ok;
     uint32_t ilk_state;
     /* measurement */
     int64_t  measured_ug;
+    int64_t  w_min, w_max; int w_n;
     /* operator */
     int      ack_pending;
     char     ack_operator[TD_ID_LEN];
@@ -86,6 +90,7 @@ static void go(uint32_t to, const char *reason)
         return;
     }
     C.step = 0; C.cmd_sent = 0;
+    C.ack_pending = 0;            /* an acknowledgement applies only to the state it was given in */
     C.state_entry_ns = C.step_start_ns = td_now_ns();
     td_log("controller", "transition", "from=%s to=%s order=%s reason=\"%s\"", td_state_str(from), td_state_str(to),
            C.have_order ? C.order.order_id : "-", reason);
@@ -154,17 +159,26 @@ static int motion_step(int is_move, uint32_t station, int32_t delta, uint64_t no
         int r = arm_motion(is_move, station, delta);
         if (r != EOK) {
             char why[96];
-            snprintf(why, sizeof(why), "%s command refused: %s", is_move ? "move" : "plunger", strerror(r));
+            if (r == EPERM) snprintf(why, sizeof(why), "permit revoked by interlock: %s refused", is_move ? "move" : "plunger");
+            else snprintf(why, sizeof(why), "%s command refused: %s", is_move ? "move" : "plunger", strerror(r));
             enter_safe_stop(why);
             return 0;
         }
         C.cmd_sent = 1;
         C.step_start_ns = now;
+        if (!is_move) C.plunger_target_ul = C.arm.syringe_ul + delta;
         return 0;
     }
     if (now - C.step_start_ns > STEP_TIMEOUT_NS) { enter_safe_stop("motion step timeout"); return 0; }
     if (C.arm.moving || C.arm.plunger_active) return 0;
     if (is_move && C.arm.station != station) return 0;
+    /* Stopped is not done: a plunger stopped early (interlock STOP, fault) never advances the sequence */
+    if (!is_move && C.arm.syringe_ul != C.plunger_target_ul) {
+        char why[96];
+        snprintf(why, sizeof(why), "plunger stopped short: %d of %d uL", C.arm.syringe_ul, C.plunger_target_ul);
+        enter_safe_stop(why);
+        return 0;
+    }
     C.cmd_sent = 0;
     C.step++;
     C.step_start_ns = now;
@@ -297,14 +311,29 @@ static void tick(uint64_t now)
         }
         break;
     case TD_ST_WEIGH:
-        if (C.step == 0) { motion_step(1, TD_STN_SCALE, 0, now); break; }
+        if (C.step == 0) { motion_step(1, TD_STN_SCALE, 0, now); C.w_n = 0; break; }
         if (now - C.step_start_ns < SETTLE_NS) break;
         {
+            /* Sample every tick over STABLE_WINDOW_NS after settling. A drifting or unstable scale is not
+             * trusted: the preparation is quarantined (never released on a reading that is moving). */
             td_scale_sample_t s;
             if (read_scale(&s) == EOK && s.flags == TD_SCALE_F_VALID) {
+                if (C.w_n == 0 || s.mass_ug < C.w_min) C.w_min = s.mass_ug;
+                if (C.w_n == 0 || s.mass_ug > C.w_max) C.w_max = s.mass_ug;
+                C.w_n++;
                 C.measured_ug = s.mass_ug;
-                event("weighed", "measured_ug=%" PRId64 " origin=simulated", s.mass_ug);
-                go(TD_ST_INDEPENDENT_CHECK, "weighed");
+                if (C.w_max - C.w_min > STABLE_SPREAD_UG) {
+                    char why[120];
+                    event("weigh_unstable", "spread_ug=%" PRId64 " limit_ug=%d samples=%d", C.w_max - C.w_min, STABLE_SPREAD_UG, C.w_n);
+                    snprintf(why, sizeof(why), "scale unstable/drifting: spread %" PRId64 " ug > %d ug: quarantined",
+                             C.w_max - C.w_min, STABLE_SPREAD_UG);
+                    arm_stop("scale unstable");
+                    go(TD_ST_QUARANTINE, why);
+                } else if (now - C.step_start_ns >= SETTLE_NS + STABLE_WINDOW_NS) {
+                    event("weighed", "measured_ug=%" PRId64 " spread_ug=%" PRId64 " samples=%d origin=simulated",
+                          s.mass_ug, C.w_max - C.w_min, C.w_n);
+                    go(TD_ST_INDEPENDENT_CHECK, "weighed (stable)");
+                }
             } else if (now - C.step_start_ns > 2000 * MS) {
                 enter_safe_stop("scale data not VALID during weighing");
             }
@@ -399,8 +428,15 @@ static void *server(void *arg)
             td_reply_prep(&rep, sizeof(rep), &msg.hdr);
             if (!td_sender_is(&info, "tdctl")) { MsgError(rcvid, EPERM); pthread_mutex_unlock(&mtx); continue; }
             msg.ack.operator_id[TD_ID_LEN - 1] = 0;
+            /* Only states that wait for an operator accept an ack; an ack sent at any other time is refused,
+             * never latched (a stale ack must not silently clear a later safety stop). */
+            int ackable = SM.state == TD_ST_INHIBITED || SM.state == TD_ST_QUARANTINE || SM.state == TD_ST_SAFE_STOP ||
+                          SM.state == TD_ST_FAULT || SM.state == TD_ST_ESTOP;
             if (!msg.ack.operator_id[0]) rep.status = EINVAL;
-            else { C.ack_pending = 1; snprintf(C.ack_operator, sizeof(C.ack_operator), "%s", msg.ack.operator_id); }
+            else if (!ackable) {
+                rep.status = EBUSY;
+                td_log("controller", "ack_refused", "state=%s operator=\"%s\" reason=\"no hold to acknowledge\"", td_state_str(SM.state), msg.ack.operator_id);
+            } else { C.ack_pending = 1; snprintf(C.ack_operator, sizeof(C.ack_operator), "%s", msg.ack.operator_id); }
             MsgReply(rcvid, EOK, &rep, sizeof(rep));
         } else {
             MsgError(rcvid, ENOSYS);

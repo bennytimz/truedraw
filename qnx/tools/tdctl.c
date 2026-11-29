@@ -4,6 +4,7 @@
  *   tdctl kit <drug_barcode> <diluent_barcode>   load a (simulated) kit into the cell
  *   tdctl sash open|closed              simulated cabinet sash
  *   tdctl plunger stuck|free            simulated plunger fault
+ *   tdctl scale-fault none|dropout|drift [ug_per_s]   simulated load-cell fault
  *   tdctl plant-reset                   reset the simulated world (keeps the kit)
  *   tdctl status                        controller + interlock + /dev/arm status
  *   tdctl wait <STATE> [timeout_ms]     wait until the controller reaches STATE (exit 0) or time out (exit 1)
@@ -130,6 +131,15 @@ int main(int argc, char **argv)
     if (!strcmp(cmd, "plunger") && argc == 3) {
         td_set_plunger_fault_req_t req = { .stuck = !strcmp(argv[2], "stuck") };
         return plant_simple(TD_MSG_SET_PLUNGER_FAULT, &req, sizeof(req));
+    }
+    if (!strcmp(cmd, "scale-fault") && argc >= 3) {
+        td_set_fault_req_t req;
+        memset(&req, 0, sizeof(req));
+        if (!strcmp(argv[2], "none")) req.fault = TD_FAULT_NONE;
+        else if (!strcmp(argv[2], "dropout")) req.fault = TD_FAULT_DROPOUT;
+        else if (!strcmp(argv[2], "drift") && argc == 4) { req.fault = TD_FAULT_DRIFT; req.drift_ug_per_s = atoi(argv[3]); }
+        else { fprintf(stderr, "tdctl: scale-fault none|dropout|drift <ug_per_s>\n"); return 2; }
+        return plant_simple(TD_MSG_SET_FAULT, &req, sizeof(req));
     }
     if (!strcmp(cmd, "plant-reset")) {
         td_simple_req_t req;

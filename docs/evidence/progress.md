@@ -128,3 +128,19 @@ Append-only. One entry per gate: files changed, commands run, target used, test 
 - Review log entry (2026-11-29): "Ayomide Oluwadare, final-year pharmacy student, University of Ibadan — reviewed S1 ceftriaxone record including paediatric/neonatal scope — approved with changes".
 - `CEFTRIAXONE-1G` `review = REVIEWED-2026-11-29`; library version 2026-11-29.3.
 - "Reviewed" means checked against the label by this reviewer, not clinically validated.
+
+## 2026-11-29 — Phase E faults F5, F7A, F7B, F8 ✅ (F6 next)
+
+- F5 (stuck plunger), F7A (scale dropout), F7B (scale drift) and F8 (sash open) are injected during real preparations on the enforcing image. In every case: safety state, permit revoked, no further motion, quarantine on recovery, and an operator reset before re-arming. Details are in `fault-injection-report.md`.
+- Three defects were found and fixed:
+  - a latched operator ack;
+  - "plunger stopped" treated as "step done";
+  - no permit revocation when the controller entered a safety state.
+- The interlock gained its own force check and CTRL_STOP. The controller gained a weighing stability check.
+- Results:
+  - host: `test_interlock 42/0`;
+  - target: `phase_c 18/0`, `phase_d 27/0`, `phase_e 41/0`, on 5 consecutive runs (`runs/2026-11-29_phase_e_faults.txt`).
+- Limits:
+  - The force checks share one simulated sensor.
+  - A drift slower than about 40 mg/s passes the stability check.
+  - All thresholds are engineering values.
