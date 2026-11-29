@@ -18,7 +18,7 @@ HB := build/host
 QB := build/qnx
 
 UNIT_TESTS := $(HB)/test_td_ipc
-QNX_BINS   := $(QB)/plant $(QB)/scale_resmgr $(QB)/td_telemetry $(QB)/test_phase_c
+QNX_BINS   := $(QB)/plant $(QB)/scale_resmgr $(QB)/td_telemetry $(QB)/test_phase_c $(QB)/cpuprobe
 
 .PHONY: all test-host qnx deploy test-target clean
 all: test-host
@@ -39,6 +39,8 @@ $(QB)/scale_resmgr: qnx/drivers/scale/scale_resmgr.c $(SHARED) $(QNXLIB) | $(QB)
 	$(QCC) $(QCFLAGS) $(INC) -o $@ $^ -lsecpol
 $(QB)/td_telemetry: qnx/tools/td_telemetry.c $(SHARED) $(QNXLIB) | $(QB)
 	$(QCC) $(QCFLAGS) $(INC) -o $@ $^
+$(QB)/cpuprobe: qnx/tools/cpuprobe.c | $(QB)
+	$(QCC) $(QCFLAGS) -o $@ $^
 $(QB)/test_phase_c: tests/target/test_phase_c.c $(SHARED) $(QNXLIB) | $(QB)
 	$(QCC) $(QCFLAGS) $(INC) -o $@ $^
 

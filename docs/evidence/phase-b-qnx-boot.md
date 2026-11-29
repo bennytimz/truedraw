@@ -51,13 +51,16 @@ exit=0
    `OPENSSL_ia32cap`: masking AVX2 (`:~0x20`) **or** BMI1/BMI2 (`:~0x108`) makes `sshd -t` pass; masking ADX, SHA,
    AVX-512F, VAES/VPCLMULQDQ does not. Conclusion: OpenSSL 3.0.22's AVX2+BMI code path hits a QEMU 8.2.2 TCG
    emulation problem. `Nehalem` does not boot QNX 8.0 at all. With `Haswell-noTSX,-avx2` the boot is clean and the
-   stock sshd works. With KVM (`-cpu host`) this should not apply — unverified.
+   stock sshd works.
+   **Update 2026-11-29 (KVM enabled):** with `-enable-kvm -cpu host` the guest reports `avx=1 aesni=1 avx2=1 bmi1=1
+   bmi2=1 adx=1 sha=1 avx512f=1` (`qnx/tools/cpuprobe.c`), the stock sshd starts with no memory fault, and Phase C
+   passes 18/18 three times. The workaround is **not needed under KVM**; `run-qemu.sh` uses it only as the TCG fallback.
 
 ## Limitations / not yet verified
 
-- **No KVM**: emulation is slow and *any timing measured in this VM is not representative* — not even of QEMU+KVM.
-  Enabling nested virtualisation (`nestedVirtualization=true` in `%UserProfile%\.wslconfig`, then `wsl --shutdown`)
-  would give `/dev/kvm`; not done.
+- ~~No KVM~~ — **KVM enabled 2026-11-29** (`modprobe kvm_intel`; `.wslconfig` already had `nestedVirtualization=true`).
+  Boot to `Startup complete`: 5.6 s under KVM vs ~1–2 min under TCG. Persisting across WSL restarts: `scripts/host/setup-wsl-kvm.sh`.
+  Note KVM here is *nested* (Windows Hyper-V → WSL2 → QEMU): timing is still a virtualised environment, not hardware.
 - SDP is the 8.0.0 baseline; the 8.0.x patchsets (up to 8.0.6) are available to the account but not installed.
 - Image built with `--secpol=no` default (no security policy yet) — needed later for the AI-gateway denial demo.
 - `CLOCK_MONOTONIC` resolution is reported as 1 ms (default tick); the control loop design must account for this or change the clock period.

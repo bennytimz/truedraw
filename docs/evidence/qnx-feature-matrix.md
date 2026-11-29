@@ -1,7 +1,7 @@
 # QNX feature evidence matrix
 
 Status values: **VERIFIED** (builds for QNX 8.0, runs on the QEMU target, passing test linked) · **PARTIAL** (some proof, gaps listed) · **NOT STARTED**.
-Target for every row: QNX 8.0.0 (SDP `com.qnx.qnx800/8.0.0.00141T202311271501L`), x86_64, QEMU 8.2.2 **TCG (no KVM)**, image from `mkqnximage` (see `phase-b-qnx-boot.md`).
+Target for every row: QNX 8.0.0 (SDP `com.qnx.qnx800/8.0.0.00141T202311271501L`), x86_64, QEMU 8.2.2 — Phase B/C first verified under **TCG**, re-verified under **KVM (nested, `-cpu host`)** on 2026-11-29; from Phase D on, results are KVM unless labelled, image from `mkqnximage` (see `phase-b-qnx-boot.md`).
 
 | Feature | QNX API / tool | Source file | Runtime proof | Test ID | Status |
 |---|---|---|---|---|---|

@@ -22,3 +22,10 @@ Append-only. One entry per gate: files changed, commands run, target used, test 
 - **Evidence:** `docs/evidence/runs/2026-11-29_phase_c_{target_tests.txt,telemetry.jsonl,service_logs.txt}`.
 - **Fixed during the gate:** unknown `devctl` now returns `ENOTTY` (QNX 8.0 `devctl()` docs), not `ENOSYS`; deploy stops services first (QNX refuses to overwrite a running executable); `stop` is a ksh alias on QNX so the start script uses `svc_stop`.
 - **Unverified / limits:** `secpol_resmgr_attach` runs with no policy loaded (`secpol_perms_set=0`) — real policy is Phase E. The plant's fault-injection channel is unrestricted. Timeout figure (`elapsed_ms=102` for a 100 ms budget) is from TCG and is not a timing claim. Drift is not detectable by the driver alone (by design; Phase F cross-check).
+
+## 2026-11-29 — KVM switch
+
+- `/dev/kvm` now present (founder ran `modprobe kvm_intel` as root). `qnx/image/run-qemu.sh` auto-selects `-enable-kvm -cpu host` when `/dev/kvm` is writable; TCG + `Haswell-noTSX,-avx2` remains the fallback.
+- Boot to `Startup complete`: **5.6 s** (KVM) vs ~1–2 min (TCG).
+- Re-test of the TCG CPU workaround: guest CPUID under KVM shows `avx2=1 bmi1=1 bmi2=1 adx=1 sha=1 avx512f=1`; stock sshd starts (no memory fault); `sshd -t` OK; `make test-target` → `RESULT phase_c pass=18 fail=0` ×3. **Workaround not needed under KVM.**
+- Persistence: `scripts/host/setup-wsl-kvm.sh` (adds `[boot] command` to `/etc/wsl.conf`: `modprobe kvm_intel; chown root:kvm /dev/kvm; chmod 0660 /dev/kvm`). Needs root — **not yet applied/verified across a WSL restart**.
