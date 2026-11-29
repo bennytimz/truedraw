@@ -669,6 +669,7 @@ static void *server(void *arg)
             memcpy(rep.win_late_hist, C.w_hist, sizeof(rep.win_late_hist));
             rep.worst_exec_log_ns = C.worst_log_ns; rep.worst_exec_lock_ns = C.worst_lock_ns;
             rep.worst_exec_state = C.worst_state; rep.n_stat_resets = C.n_resets;
+            rep.order_final_volume_ul = C.have_order ? C.order.final_volume_ul : 0; rep.order_dose_mg = C.have_order ? C.order.dose_mg : 0;
             rep.worst_exec_ipc_ns = C.worst_ipc_ns; rep.worst_exec_scale_ns = C.worst_scale_ns; rep.worst_exec_arm_ns = C.worst_arm_ns;
             pthread_mutex_lock(&JQ.m);
             rep.journal_records = J.n_records; rep.journal_queue_max = JQ.max_depth; rep.journal_errors = JQ.errors;

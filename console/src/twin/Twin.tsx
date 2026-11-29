@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import type { Telemetry } from "../types";
 import { ok, onSample } from "../telemetry";
-import { Pill, Val, Origin } from "../ui";
+import { Val, Origin } from "../ui";
+import { fluidOf } from "../domain";
 import { Track } from "./track";
 import { TwinScene, PRESETS, type Preset, type Status, type Lamp } from "./scene";
 
 const FPS_CAP = 30;
 const PRESET_LABEL: Record<Preset, string> = { overview: "Overview", syringe: "Syringe", scale: "Scale", vials: "Vial rack" };
-const PRESET_HINT: Record<Preset, string> = { overview: "whole cabinet", syringe: "follows the syringe", scale: "load cell and readout", vials: "kit labels (Lidocaine Test)" };
+const PRESET_HINT: Record<Preset, string> = { overview: "Whole cabinet", syringe: "Follows the syringe", scale: "Load cell and readout", vials: "Vial labels, including the spare lidocaine vial" };
 
 /** Everything the scene shows beyond joint motion comes from the NEWEST telemetry line (raw, not interpolated). */
 function statusOf(t: Telemetry, stale: boolean): Status {
@@ -23,8 +24,10 @@ function statusOf(t: Telemetry, stale: boolean): Status {
       sash: !!arm && !arm.sash_closed,
       kit: reasons.includes("KIT"),
     },
-    drugLabel: label(kit?.drug), diluentLabel: label(kit?.diluent),
-    scaleText: stale ? "STALE" : sc ? `${(sc.mass_ug / 1e6).toFixed(3)} g` : "NO DATA",
+    drugLabel: label(kit?.drug), diluentLabel: label(kit?.diluent), spareLabel: label(kit?.spare),
+    diluentUl: arm?.diluent_vial_ul, drugUl: arm?.drug_vial_ul, diluentFluid: fluidOf(kit?.diluent), spareFluid: fluidOf(kit?.spare),
+    syringeFluid: c?.state === "RECONSTITUTE" ? fluidOf(kit?.diluent) : "ceftriaxone",
+    scaleText: stale ? "stale" : sc ? `${(sc.mass_ug / 1e6).toFixed(3)} g` : "no data",
   };
 }
 
@@ -79,7 +82,7 @@ export default function Twin({ t, stale }: { t: Telemetry; stale: boolean }) {
   useEffect(() => { sceneRef.current?.setPreset(preset); }, [preset]);
   useEffect(() => { sceneRef.current?.setOrbit(orbit); }, [orbit]);
 
-  const arm = ok(t.arm) ? t.arm : undefined, sc = ok(t.scale) ? t.scale : undefined, c = ok(t.ctrl) ? t.ctrl : undefined, k = ok(t.ilk) ? t.ilk : undefined;
+  const arm = ok(t.arm) ? t.arm : undefined;
   return (
     <div className="twin">
       <canvas ref={canvas} aria-label="3D view of the simulated cell, driven by QNX telemetry" />
@@ -91,19 +94,14 @@ export default function Twin({ t, stale }: { t: Telemetry; stale: boolean }) {
         <button className={`seg-btn ${orbit ? "on" : ""}`} onClick={() => setOrbit(!orbit)} aria-pressed={orbit} title="Slow automatic camera sweep">Orbit {orbit ? "on" : "off"}</button>
       </div>
       <div className="twin-hud">
-        <span><i>Controller</i><Pill state={c?.state} stale={stale} /></span>
-        <span><i>Interlock</i><Pill state={k?.state} stale={stale} /></span>
-        <span><i>Scale</i><Val v={sc ? sc.mass_ug / 1e6 : undefined} unit="g" digits={3} stale={stale || !!sc?.stale} /></span>
-        <span><i>Syringe</i><Val v={arm ? arm.syringe_ul / 1000 : undefined} unit="mL" digits={2} stale={stale} /></span>
-        <span><i>Joints</i><Val v={arm ? arm.q1_mdeg / 1000 : undefined} unit="°" digits={1} stale={stale} /> <Val v={arm ? arm.q2_mdeg / 1000 : undefined} unit="°" digits={1} stale={stale} /> <Origin o="SIM" /></span>
-        <span><i>Force</i><Val v={arm ? arm.force_mn / 1000 : undefined} unit="N" digits={2} stale={stale} /></span>
-        <span><i>Sash</i>{arm ? (arm.sash_closed ? "closed" : <b className="fault-txt">OPEN</b>) : "—"}</span>
+        <span><i>Joints</i><Val v={arm ? arm.q1_mdeg / 1000 : undefined} unit="°" digits={1} stale={stale} w={5} /> <Val v={arm ? arm.q2_mdeg / 1000 : undefined} unit="°" digits={1} stale={stale} w={5} /> <Origin o="sim" /></span>
+        <span><i>Plunger force</i><Val v={arm ? arm.force_mn / 1000 : undefined} unit="N" digits={2} stale={stale} w={5} /></span>
       </div>
-      {stale && <div className="twin-stale">STALE: no fresh telemetry. The picture is frozen.</div>}
+      {stale && <div className="twin-stale">No fresh telemetry: the picture is frozen</div>}
       <p className="twin-foot">
         Numbers are raw telemetry. Joint angles, plunger and scale are simulated values from the QNX plant; nothing is computed here.
         To look smooth, the geometry runs about 0.2 s behind the numbers and moves between two consecutive real samples; it never extrapolates.
-        Cabinet light: teal ARMED, amber INHIBITED, red TRIPPED. Faults flash the affected part.{fps ? ` Rendering ${fps} fps (cap ${FPS_CAP}).` : ""}
+        The light bar under the HEPA housing shows the interlock: green armed, amber inhibited, red tripped, grey unknown. Faults flash the affected part. Fluid colours are illustrative.{fps ? ` Rendering ${fps} fps (cap ${FPS_CAP}).` : ""}
       </p>
     </div>
   );

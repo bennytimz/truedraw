@@ -243,7 +243,7 @@ class H(BaseHTTPRequestHandler):
         b = body.encode()
         self.send_response(code)
         self._common_headers()
-        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:")
+        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'self'")
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(b)))
@@ -264,18 +264,17 @@ class H(BaseHTTPRequestHandler):
         lo, hi = c["audit_reference"]["preparation_seq"]
         hash_ok = h == c["audit_reference"]["journal_hash"]
         ok = j["chain_ok"] and hash_ok
-        verdict = (f'<p style="border:2px solid {"#0f766e" if ok else "#b42318"};padding:.6em;font-weight:600">'
-                   f'Journal hash chain: {"VERIFIED" if j["chain_ok"] else "BROKEN at record " + str(j["bad_at"])} '
-                   f'({j["records"]} records, {html.escape(j["verifier"])}). '
-                   f'Record hash from the QR code: {"MATCHES" if hash_ok else "DOES NOT MATCH"} journal record '
-                   f'{c["audit_reference"]["journal_seq"]}.</p><p style="font-size:12px;color:#4a5b68">{html.escape(j["note"])}</p>')
-        rows = "".join(f"<tr><td>{e['seq']}</td><td>{html.escape(e['ev'])}</td><td style='font-family:monospace;font-size:12px'>"
+        verdict = (f'<p class="verdict {"ok" if ok else "bad"}">Journal hash chain {"verified" if j["chain_ok"] else "BROKEN at record " + str(j["bad_at"])}'
+                   f' ({j["records"]} records). Record hash from the QR code {"matches" if hash_ok else "DOES NOT MATCH"} journal record '
+                   f'{c["audit_reference"]["journal_seq"]}.</p><p class="note">Checked by {html.escape(j["verifier"])} when this page was opened. '
+                   f'The journal is {html.escape(j["note"])}.</p>')
+        rows = "".join(f"<tr><td class='num'>{e['seq']}</td><td>{html.escape(e['ev'])}</td><td class='f'>"
                        f"{html.escape(' '.join(f'{k}={v}' for k, v in e['fields'].items() if k not in ('order',)))[:300]}</td></tr>"
                        for e in o["events"] if e["seq"] >= lo and (hi is None or e["seq"] <= hi))
-        timeline = (f"<h2 style='font-size:16px'>Order {html.escape(o['order_id'])}: preparation timeline, journal records {lo}-{hi if hi is not None else 'open'} (outcome {html.escape(str(c['outcome']))})</h2>"
-                    f"<table><tr><th>seq</th><th>event</th><th>fields</th></tr>{rows}</table>")
-        page = replay.cert_html(c, extra=timeline)
-        return self._html(page.replace("<body>", "<body>" + verdict, 1))
+        timeline = (f"<section class='rec'><h2>Preparation record</h2><p class='note'>Order {html.escape(o['order_id'])}, journal records {lo}–{hi if hi is not None else 'open'}: "
+                    f"this preparation only. What the system recorded, in order; not a way to resume.</p>"
+                    f"<table><tr><th>Record</th><th>Event</th><th>Fields</th></tr>{rows}</table></section>")
+        return self._html(replay.cert_html(c, extra=timeline, verdict=verdict))
 
     def _static(self, path):
         root = self.server.static_dir
@@ -286,7 +285,7 @@ class H(BaseHTTPRequestHandler):
         if rel.startswith("..") or not os.path.isfile(full):
             full = os.path.join(root, "index.html")       # single-page app
         ctype = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
-                 ".json": "application/json", ".png": "image/png"}.get(os.path.splitext(full)[1], "application/octet-stream")
+                 ".json": "application/json", ".png": "image/png", ".woff2": "font/woff2", ".txt": "text/plain"}.get(os.path.splitext(full)[1], "application/octet-stream")
         b = open(full, "rb").read()
         self.send_response(200)
         self._common_headers()

@@ -89,6 +89,21 @@ This label contains the same lidocaine contraindication, calcium warning, adult 
 | Mass tolerance 2% of fluid mass | `interlock -t` (ppm) | **ENGINEERING DEMO THRESHOLD**, not a clinical acceptance criterion |
 | Plunger force limit 20 N (one value: controller SAFE_STOP and interlock trip; also shown on the console) | `shared/ipc/td_ipc.h` `TD_PLUNGER_FORCE_LIMIT_MN` | **ENGINEERING THRESHOLD** for the simulated stuck-plunger fault |
 
+## Drug names on screen: Tall Man lettering (verified 2026-11-30)
+
+Tall Man lettering is used only where the official list includes the name. Checked against ISMP, *FDA and ISMP Lists of
+Look-Alike Drug Names with Recommended Tall Man (Mixed Case) Letters* (© 2023 ISMP),
+https://online.ecri.org/hubfs/ISMP/Resources/ISMP_Look-Alike_Tallman_Letters.pdf (accessed 2026-11-29):
+
+| Name in TrueDraw | On FDA list (Table 1)? | On ISMP list (Table 2)? | Shown as |
+|---|---|---|---|
+| ceftriaxone | No | **Yes**: cefTRIAXone (look-alike with ceFAZolin, cefoTEtan, cefOXitin, cefTAZidime) | cefTRIAXone |
+| lidocaine | No | No | Lidocaine |
+| sodium chloride | No | No | Sodium chloride |
+
+Where used: console (`console/src/domain.tsx` `DrugName`, 2D/3D vial labels) and the certificate/audit page
+(`tools/replay.py`). Machine identifiers (barcodes, product ids) are unchanged.
+
 ## Review log
 
 | Date | Reviewer | Scope | Outcome |

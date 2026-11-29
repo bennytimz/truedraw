@@ -14,12 +14,17 @@ export type Lamp = "armed" | "inhibited" | "tripped" | "unknown";
 export type Faults = { plunger: boolean; scale: boolean; sash: boolean; kit: boolean };
 export type Status = {
   lamp: Lamp; faults: Faults; sashClosed: boolean; released: boolean; stale: boolean;
-  drugLabel: string; diluentLabel: string; scaleText: string;
+  drugLabel: string; diluentLabel: string; spareLabel: string; scaleText: string;
+  /** liquid in the vials (sim truth, uL; undefined = unknown) and which fluid the syringe holds */
+  diluentUl?: number; drugUl?: number; diluentFluid: Fluid; spareFluid: Fluid; syringeFluid: Fluid;
 };
 export type Pose = { q1: number; q2: number; syringeUl: number; station: number; moving: boolean; plungerActive: boolean; have: boolean };
 
-const COL = { ink: 0x0f1a22, ink2: 0x172631, steel: 0x2a3b47, steelLt: 0x41576a, teal: 0x2fb8a8, amber: 0xf0a73a, red: 0xf97066, grey: 0x6b7c88, glass: 0x9fd6d0, white: 0xd8e2e8 };
-const LAMP_COLOR: Record<Lamp, number> = { armed: COL.teal, inhibited: COL.amber, tripped: COL.red, unknown: COL.grey };
+// Palette = console/src/tokens.css ("The clean bench"). Signal colours only for safety states; fluids in their real colours.
+const COL = { ink: 0x1e2630, ink2: 0x262f3a, steel: 0x8f9ba5, steelLt: 0xc3cbd1, steelDk: 0x4a5663, armed: 0x1e8c5a, inhibited: 0xd08c00, red: 0xc62f2f, grey: 0x5a6b78, glass: 0xd5dbdf, white: 0xeef1f2 };
+const LAMP_COLOR: Record<Lamp, number> = { armed: COL.armed, inhibited: COL.inhibited, tripped: COL.red, unknown: COL.grey };
+export type Fluid = "ceftriaxone" | "nacl" | "lidocaine" | "none";
+const FLUID: Record<Fluid, number> = { ceftriaxone: 0xe7c27a, nacl: 0xd7e6ee, lidocaine: 0xe3ddf0, none: 0xd5dbdf };
 
 const SYR = { tipTravel: 2.3, tipVial: 1.3, tipScale: 0.55, barrelLen: 1.2, needle: 0.35, rodLen: 1.0, capacityUl: 60000 };
 const ST_VIALS = { diluent: 1, drug: 2, scale: 3 };
@@ -28,7 +33,7 @@ const CAM: Record<Preset, { pos: [number, number, number]; target: [number, numb
   overview: { pos: [0, 5.6, 15.4], target: [0, 3.0, -0.2] },
   syringe: { pos: [2.6, 3.4, 5.2], target: [0, 2.4, 0] },        // target replaced by the live tool position
   scale: { pos: [4.6, 3.0, 6.2], target: [2.3, 1.0, 0.2] },
-  vials: { pos: [-1.5, 2.8, 5.6], target: [-1.7, 1.3, 0.7] },
+  vials: { pos: [-2.2, 2.8, 6.2], target: [-2.3, 1.3, 0.7] },
 };
 
 function labelTexture(w: number, h: number) {
@@ -36,7 +41,8 @@ function labelTexture(w: number, h: number) {
   const t = new CanvasTexture(c); t.colorSpace = SRGBColorSpace;
   return { c, t, g: c.getContext("2d")! };
 }
-const mono = (px: number, bold = false) => `${bold ? "700 " : "500 "}${px}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+const mono = (px: number, bold = false) => `${bold ? "600 " : "400 "}${px}px "Atkinson Hyperlegible Mono", ui-monospace, Menlo, monospace`;
+const ui = (px: number, bold = false) => `${bold ? "700 " : "400 "}${px}px "Atkinson Hyperlegible Next", system-ui, sans-serif`;
 
 export class TwinScene {
   readonly renderer: WebGLRenderer;
@@ -59,7 +65,7 @@ export class TwinScene {
   private fill!: Mesh; private piston!: Mesh; private rod!: Mesh<CylinderGeometry, MeshStandardMaterial>; private thumb!: Mesh<CylinderGeometry, MeshStandardMaterial>;
   private bracketV!: Mesh; private bracketH!: Mesh;
   private tipY = SYR.tipTravel;
-  private vialLabels: { tex: ReturnType<typeof labelTexture>; border: Mesh<PlaneGeometry, MeshBasicMaterial>; text: string; role: string }[] = [];
+  private vialLabels: { tex: ReturnType<typeof labelTexture>; border: Mesh<PlaneGeometry, MeshBasicMaterial>; text: string; role: string; fill: Mesh<CylinderGeometry, MeshStandardMaterial> }[] = [];
   private scaleTex = labelTexture(256, 96); private scaleText = "";
   private scaleBody!: Mesh<BoxGeometry, MeshStandardMaterial>;
   private trayLamp!: Mesh<BoxGeometry, MeshStandardMaterial>;
@@ -72,7 +78,7 @@ export class TwinScene {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));   // phones report 3x: cap the pixel cost
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.scene.background = new Color(COL.ink);
-    this.scene.add(new HemisphereLight(0xa9bfcc, 0x0f1a22, 1.1), new AmbientLight(0x6a7f8e, 0.5));
+    this.scene.add(new HemisphereLight(0xeef1f2, 0x1e2630, 1.2), new AmbientLight(0x8f9ba5, 0.45));
     const key = new DirectionalLight(0xffffff, 1.4); key.position.set(-4, 9, 9); this.scene.add(key);
     this.lampLight.position.set(0, CAB.h - 0.4, 0.2); this.scene.add(this.lampLight);
     this.frameLines = new LineBasicMaterial({ color: COL.grey });
@@ -100,8 +106,12 @@ export class TwinScene {
     const glassM = this.mat(COL.glass, { transparent: true, opacity: 0.15, depthWrite: false, side: DoubleSide });
     // cabinet: floor, back wall, translucent side walls, four posts, lamp bar
     this.box(CAB.w, 0.3, CAB.d, ink2, 0, -0.15, 0);
-    this.box(CAB.w, CAB.h, 0.12, steel, 0, CAB.h / 2, -CAB.d / 2);
-    for (const sx of [-1, 1]) this.box(0.08, CAB.h, CAB.d, this.mat(COL.steel, { transparent: true, opacity: 0.35 }), sx * CAB.w / 2, CAB.h / 2, 0);
+    this.box(CAB.w, CAB.h, 0.12, this.mat(COL.steelDk), 0, CAB.h / 2, -CAB.d / 2);
+    // HEPA supply housing with a grille hint (context only)
+    this.box(CAB.w, 0.5, CAB.d, this.mat(COL.ink2), 0, CAB.h + 0.25, 0);
+    const grilleM = this.mat(COL.grey);
+    for (let i = -20; i <= 20; i++) this.box(0.04, 0.02, CAB.d - 0.4, grilleM, i * 0.2, CAB.h - 0.01, 0);
+    for (const sx of [-1, 1]) this.box(0.08, CAB.h, CAB.d, this.mat(COL.steelDk, { transparent: true, opacity: 0.4 }), sx * CAB.w / 2, CAB.h / 2, 0);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) this.box(0.2, CAB.h, 0.2, steelLt, sx * CAB.w / 2, CAB.h / 2, sz * CAB.d / 2);
     this.box(CAB.w, 0.2, 0.2, steelLt, 0, CAB.h, CAB.d / 2);
     this.box(CAB.w, 0.2, 0.2, steelLt, 0, CAB.h, -CAB.d / 2);
@@ -133,7 +143,9 @@ export class TwinScene {
     const rackM = this.mat(COL.steel);
     const dil = stationPoint(ST_VIALS.diluent), drug = stationPoint(ST_VIALS.drug);
     this.box(3.6, 0.2, 2.2, rackM, (dil.x + drug.x) / 2, 0.3, (dil.z + drug.z) / 2);
-    this.makeVial(dil.x, dil.z, "DILUENT SLOT"); this.makeVial(drug.x, drug.z, "DRUG SLOT");
+    // three slots: diluent, drug, and a spare stocked look-alike the arm never visits (the Lidocaine Test vial)
+    this.box(1.1, 0.2, 1.1, rackM, -3.45, 0.3, dil.z);
+    this.makeVial(dil.x, dil.z, "Diluent slot"); this.makeVial(drug.x, drug.z, "Drug slot"); this.makeVial(-3.45, dil.z, "Spare, not in kit");
 
     // scale: base, pan, readout board
     const sp = stationPoint(ST_VIALS.scale);
@@ -149,8 +161,8 @@ export class TwinScene {
     this.box(1.8, 0.1, 1.1, this.mat(COL.steel), 3.2, 0.05, 1.9);
     this.box(1.8, 0.2, 0.08, steelLt, 3.2, 0.2, 2.42);
     this.trayLamp = this.box(0.3, 0.1, 0.1, this.mat(COL.grey, { emissive: COL.grey, emissiveIntensity: 0.4 }), 3.9, 0.24, 2.42);
-    const tl = labelTexture(256, 64); tl.g.fillStyle = "#172631"; tl.g.fillRect(0, 0, 256, 64);
-    tl.g.fillStyle = "#d8e2e8"; tl.g.font = mono(30, true); tl.g.textAlign = "center"; tl.g.fillText("OUTPUT TRAY", 128, 42); tl.t.needsUpdate = true;
+    const tl = labelTexture(256, 64); tl.g.fillStyle = "#1e2630"; tl.g.fillRect(0, 0, 256, 64);
+    tl.g.fillStyle = "#eef1f2"; tl.g.font = ui(30, true); tl.g.textAlign = "center"; tl.g.fillText("Output tray", 128, 42); tl.t.needsUpdate = true;
     const tg = new PlaneGeometry(1.4, 0.35); this.disposables.push(tg, tl.t);
     const tm = new Mesh(tg, new MeshBasicMaterial({ map: tl.t })); tm.position.set(3.2, 0.2, 2.47); this.scene.add(tm);
 
@@ -161,7 +173,7 @@ export class TwinScene {
     this.cyl(0.17, 0.17, SYR.barrelLen, barrelM, 12, 0, SYR.needle + SYR.barrelLen / 2, 0, this.syr);
     this.cyl(0.26, 0.26, 0.05, this.mat(COL.white), 12, 0, SYR.needle + SYR.barrelLen, 0, this.syr);   // flange
     const fg = new CylinderGeometry(0.15, 0.15, SYR.barrelLen, 12); fg.translate(0, SYR.barrelLen / 2, 0); this.disposables.push(fg);
-    this.fill = new Mesh(fg, this.mat(COL.teal, { transparent: true, opacity: 0.85, emissive: COL.teal, emissiveIntensity: 0.25 }));
+    this.fill = new Mesh(fg, this.mat(FLUID.ceftriaxone, { transparent: true, opacity: 0.85, emissive: FLUID.ceftriaxone, emissiveIntensity: 0.15 }));
     this.fill.position.y = SYR.needle; this.syr.add(this.fill);
     this.piston = this.cyl(0.155, 0.155, 0.06, this.mat(0x10181e), 12, 0, SYR.needle, 0, this.syr);
     this.rod = this.cyl(0.05, 0.05, SYR.rodLen, this.mat(COL.white, { emissive: COL.red, emissiveIntensity: 0 }), 8, 0, SYR.needle + SYR.rodLen / 2, 0, this.syr);
@@ -172,6 +184,9 @@ export class TwinScene {
   private makeVial(x: number, z: number, role: string) {
     const glassM = this.mat(COL.glass, { transparent: true, opacity: 0.3, depthWrite: false });
     this.cyl(0.4, 0.4, 1.1, glassM, 12, x, 0.4 + 0.55 + 0.1, z);
+    const vg = new CylinderGeometry(0.36, 0.36, 1.0, 12); vg.translate(0, 0.5, 0); this.disposables.push(vg);
+    const fillM = new MeshStandardMaterial({ color: FLUID.none, transparent: true, opacity: 0.8, roughness: 0.4 }); this.disposables.push(fillM);
+    const fill = new Mesh(vg, fillM); fill.position.set(x, 0.45, z); fill.visible = false; this.scene.add(fill);
     this.cyl(0.22, 0.26, 0.2, this.mat(COL.steelLt), 10, x, 0.4 + 1.1 + 0.2, z);
     this.cyl(0.2, 0.2, 0.08, this.mat(0x10181e), 10, x, 0.4 + 1.1 + 0.34, z);
     const tex = labelTexture(320, 200);
@@ -179,20 +194,22 @@ export class TwinScene {
     const border = new Mesh(bg, new MeshBasicMaterial({ color: COL.steel })); border.position.set(x, 1.1, z + 0.405);
     const label = new Mesh(lg, new MeshBasicMaterial({ map: tex.t })); label.position.set(x, 1.1, z + 0.41);
     this.scene.add(border, label);
-    this.vialLabels.push({ tex, border, text: "\u0000", role });
+    this.vialLabels.push({ tex, border, text: "\u0000", role, fill });
   }
 
   private drawVial(i: number, text: string) {
     const v = this.vialLabels[i]; if (v.text === text) return; v.text = text;
     const { g, c, t } = v.tex; const [id, lot, exp] = text.split("|");
-    g.fillStyle = "#e8eef1"; g.fillRect(0, 0, c.width, c.height);
-    g.fillStyle = "#0f766e"; g.fillRect(0, 0, c.width, 34);
-    g.fillStyle = "#ffffff"; g.font = mono(22, true); g.textAlign = "center"; g.fillText(v.role, c.width / 2, 25);
-    g.fillStyle = "#14212b";
-    if (!text) { g.font = mono(30, true); g.fillText("EMPTY", c.width / 2, 120); }
+    // a pharmacy vial label: white paper, graphite text, slot role above a thin rule
+    g.fillStyle = "#ffffff"; g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = "#1e2630"; g.fillRect(0, 36, c.width, 2);
+    g.fillStyle = "#5a6b78"; g.font = ui(22); g.textAlign = "center"; g.fillText(v.role, c.width / 2, 26);
+    g.fillStyle = "#1e2630";
+    const name = !text ? "" : id.startsWith("CEFTRIAXONE") ? "cefTRIAXone" : id.startsWith("NACL") ? "NaCl 0.9 %" : id.startsWith("LIDO") ? "Lidocaine 1 %" : id;
+    if (!text) { g.font = ui(30, true); g.fillText("Empty", c.width / 2, 120); }
     else {
-      g.font = mono(id.length > 12 ? 32 : 40, true); g.fillText(id, c.width / 2, 100);
-      g.font = mono(24); g.fillText(lot ?? "", c.width / 2, 142); g.fillText(exp ?? "", c.width / 2, 176);
+      g.font = ui(name.length > 11 ? 36 : 44, true); g.fillText(name, c.width / 2, 98);
+      g.font = mono(22); g.fillText(id, c.width / 2, 132); g.fillText([lot, exp].filter(Boolean).join("  "), c.width / 2, 170);
     }
     t.needsUpdate = true;
   }
@@ -200,8 +217,8 @@ export class TwinScene {
   private drawScale(text: string, bad: boolean) {
     if (this.scaleText === text + bad) return; this.scaleText = text + bad;
     const { g, c, t } = this.scaleTex;
-    g.fillStyle = "#0b1319"; g.fillRect(0, 0, c.width, c.height);
-    g.fillStyle = bad ? "#f97066" : "#2fb8a8"; g.font = mono(text.length > 9 ? 38 : 54, true); g.textAlign = "center"; g.fillText(text, c.width / 2, 64);
+    g.fillStyle = "#18202a"; g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = bad ? "#ff8a80" : "#eef1f2"; g.font = mono(text.length > 9 ? 38 : 54, true); g.textAlign = "center"; g.fillText(text, c.width / 2, 64);
     t.needsUpdate = true;
   }
 
@@ -220,10 +237,19 @@ export class TwinScene {
     this.lamp = s.stale ? "unknown" : s.lamp;
     this.faults = s.faults;
     this.sashTarget = s.sashClosed ? 3.0 : 6.5;
-    this.drawVial(0, s.diluentLabel); this.drawVial(1, s.drugLabel);
+    this.drawVial(0, s.diluentLabel); this.drawVial(1, s.drugLabel); this.drawVial(2, s.spareLabel);
+    const setFill = (i: number, ul: number | undefined, cap: number, fl: Fluid) => {
+      const f = this.vialLabels[i].fill, frac = ul === undefined ? 0 : Math.min(1, Math.max(0, ul / cap));
+      f.visible = frac > 0.01 && !s.stale; f.scale.y = Math.max(0.01, frac); f.material.color.setHex(FLUID[fl]);
+    };
+    setFill(0, s.diluentLabel ? s.diluentUl : 0, 100000, s.diluentFluid);
+    setFill(1, s.drugUl, 20000, "ceftriaxone");
+    setFill(2, s.spareLabel ? 20000 : 0, 20000, s.spareFluid);          // spare vial: stocked, untouched (drawn full)
+    const sm = this.fill.material as MeshStandardMaterial, sf = FLUID[s.syringeFluid];
+    sm.color.setHex(sf); sm.emissive.setHex(sf);
     this.drawScale(s.scaleText, s.faults.scale || s.stale);
     const rel = s.released && !s.stale;
-    this.trayLamp.material.color.setHex(rel ? COL.teal : COL.grey); this.trayLamp.material.emissive.setHex(rel ? COL.teal : COL.grey);
+    this.trayLamp.material.color.setHex(rel ? COL.white : COL.grey); this.trayLamp.material.emissive.setHex(rel ? COL.white : COL.grey);
     this.trayLamp.material.emissiveIntensity = rel ? 1.6 : 0.2;
   }
   private sashTarget = 3.0;
@@ -260,7 +286,7 @@ export class TwinScene {
     this.scaleBody.material.emissive.setHex(COL.red); this.scaleBody.material.emissiveIntensity = fl(this.faults.scale) * 0.9;
     this.sashY += (this.sashTarget - this.sashY) * k; this.sash.position.y = this.sashY;
     this.sashLineMat.color.setHex(this.faults.sash && pulse > 0.5 ? COL.red : COL.glass);
-    for (const v of this.vialLabels) v.border.material.color.setHex(this.faults.kit && pulse > 0.5 ? COL.red : COL.steel);
+    this.vialLabels.forEach((v, i) => v.border.material.color.setHex(this.faults.kit && i === 0 && pulse > 0.5 ? COL.red : COL.steelDk));
     this.applyCamera(k, f.tool.x, f.tool.z, now);
     this.renderer.render(this.scene, this.cam);
   }

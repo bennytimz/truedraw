@@ -1,24 +1,24 @@
 import { useEffect, useState } from "react";
 import type { ActionResult, Order } from "./types";
-import { useTelemetry, runAction, ok, STALE_MS } from "./telemetry";
+import { useTelemetry, runAction, STALE_MS } from "./telemetry";
 import { Queue } from "./Queue";
 import { Verify } from "./Verify";
 import { Cell } from "./Cell";
 import { FaultLab } from "./FaultLab";
 import { Audit } from "./Audit";
-import { Pill } from "./ui";
+import { StatusBar } from "./ui";
+import { DISCLAIMER } from "./domain";
 
-const SCREENS = ["Order queue", "Verify", "Cell", "Fault lab", "Certificate & replay"] as const;
+const SCREENS = ["Order queue", "Verify", "Cell", "Fault lab", "Certificate"] as const;
 type Screen = (typeof SCREENS)[number];
-const DISCLAIMER = "TrueDraw is a research prototype built for the QNX Global Hackathon. It is not a medical device, has not been clinically validated, and must not be used to prepare medication for patients.";
+const SLUG: Record<Screen, string> = { "Order queue": "order-queue", Verify: "verify", Cell: "cell", "Fault lab": "fault-lab", Certificate: "certificate" };
 
 export default function App() {
-  const slug = (x: string) => x.toLowerCase().replace(/[^a-z]+/g, "-").replace(/-$/, "");
   const hashParts = () => location.hash.slice(1).split("/");       // "#cell/3d" opens the Cell screen on the 3D view
-  const fromHash = () => SCREENS.find((x) => slug(x) === hashParts()[0]) ?? "Cell";
+  const fromHash = (): Screen => (SCREENS.find((x) => SLUG[x] === hashParts()[0] || (x === "Certificate" && hashParts()[0] === "certificate-replay")) ?? "Cell");
   const [screen, setScreenState] = useState<Screen>(fromHash());
   const [view3d, setView3dState] = useState(hashParts()[1] === "3d");   // 2D is always the default
-  const setScreen = (x: Screen) => { location.hash = slug(x); setScreenState(x); setView3dState(false); };
+  const setScreen = (x: Screen) => { location.hash = SLUG[x]; setScreenState(x); setView3dState(false); };
   const setView3d = (on: boolean) => { location.hash = on ? "cell/3d" : "cell"; setView3dState(on); };
   useEffect(() => { const f = () => { setScreenState(fromHash()); setView3dState(hashParts()[1] === "3d"); }; addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
   const { t, ageMs } = useTelemetry();
@@ -33,34 +33,29 @@ export default function App() {
   const run = async (a: string) => {
     if (readonly) return;
     setBusy(true);
-    try { const r = await runAction(a); setHistory((h) => [...h.slice(-30), r]); } finally { setBusy(false); }
+    try { const r = await runAction(a); setHistory((h) => [...h.slice(-40), r]); } finally { setBusy(false); }
   };
   const last = history[history.length - 1];
   const rx = history.filter((h) => h.action === "f3-injection").slice(-1)[0];
-  const c = ok(t.ctrl) ? t.ctrl : undefined;
-  const k = ok(t.ilk) ? t.ilk : undefined;
   return (
     <div className="app">
+      <StatusBar t={t} stale={stale} />
       <header className="top">
-        <div className="brand"><b>TrueDraw</b><span className="muted">Every dose, measured.</span></div>
-        <nav>{SCREENS.map((s) => <button key={s} className={s === screen ? "on" : ""} onClick={() => setScreen(s)}>{s}</button>)}</nav>
-        <div className="status">
-          <span className="k">Controller</span><Pill state={c?.state} stale={stale} />
-          <span className="k">Interlock</span><Pill state={k?.state} stale={stale} />
-          <span className={`link ${stale ? "down" : "up"}`} title="Telemetry from the QNX target via tools/bridge.py">
-            {t.link !== "up" ? "QNX link down" : stale ? `telemetry ${Math.round(ageMs / 100) / 10} s old` : "QNX live"}
-          </span>
-        </div>
+        <div className="brand"><span className="wordmark">TrueDraw</span><span className="tagline">Every dose, measured.</span></div>
+        <nav aria-label="Screens">{SCREENS.map((s) => <button key={s} aria-current={s === screen ? "page" : undefined} onClick={() => setScreen(s)}>{s}</button>)}</nav>
+        <span className={`link ${stale ? "down" : "up"}`} title="Telemetry from the QNX target via tools/bridge.py">
+          <span className="link-dot" aria-hidden="true" />{t.link !== "up" ? "QNX link down" : stale ? `Telemetry ${(ageMs / 1000).toFixed(1)} s old` : "QNX live"}
+        </span>
       </header>
-      {readonly && <div className="ro-banner" role="status">Read-only view. This bridge shows live telemetry only; it cannot command the cell. Orders and fault injection are disabled here.</div>}
-      <main>
+      {readonly && <p className="ro-banner" role="status">Read-only view: live telemetry only. This bridge cannot command the cell, so orders and fault injection are switched off here.</p>}
+      <main id="main">
         {screen === "Order queue" && <Queue orders={orders} t={t} stale={stale} run={run} busy={busy} last={last} />}
         {screen === "Verify" && <Verify orders={orders} run={run} busy={busy} last={last} rx={rx} />}
-        {screen === "Cell" && <Cell t={t} stale={stale} view3d={view3d} setView3d={setView3d} />}
+        {screen === "Cell" && <Cell t={t} stale={stale} ageMs={ageMs} view3d={view3d} setView3d={setView3d} orders={orders} run={run} busy={busy} readonly={readonly} />}
         {screen === "Fault lab" && <FaultLab t={t} stale={stale} run={run} busy={busy} history={history} />}
-        {screen === "Certificate & replay" && <Audit />}
+        {screen === "Certificate" && <Audit />}
       </main>
-      <footer className="foot">{DISCLAIMER} The robot, scale and vials are simulated; control and safety run on QNX 8.0.</footer>
+      <footer className="foot"><p className="disclaimer">{DISCLAIMER}</p><p>The robot, scale and vials are simulated. Control and safety software run on QNX 8.0 in QEMU.</p></footer>
     </div>
   );
 }
