@@ -162,7 +162,12 @@ class H(BaseHTTPRequestHandler):
             return self._json([{"action": k, "label": v[0]} for k, v in ACTIONS.items()])
         if path == "/api/orders":
             d = os.path.join(ROOT, "data", "orders")
-            return self._json([parse_order(os.path.join(d, f)) for f in sorted(os.listdir(d)) if f.endswith(".txt")])
+            orders = [parse_order(os.path.join(d, f)) for f in sorted(os.listdir(d)) if f.endswith(".txt")]
+            return self._json([o for o in orders if "order_id" in o])
+        if path == "/api/rx":
+            # the exact prescription text the gateway parses on the target (same file, baked into the image),
+            # so the console can show evidence spans by offset
+            return self._json({"file": "data/orders/f3_injected_rx.txt", "text": open(os.path.join(ROOT, "data", "orders", "f3_injected_rx.txt")).read()})
         if path == "/api/replay":
             r = subprocess.run(SSH + [f"cat {replay.JPATH}"], capture_output=True, text=True, timeout=20)
             if r.returncode != 0:

@@ -1,0 +1,22 @@
+// Telemetry line format v2 (qnx/tools/td_telemetry.c -s), relayed by tools/bridge.py with rx_ms/link added.
+export type Down = { ok: 0; errno: number };
+export type Ctrl = {
+  ok: 1; origin: "software"; state: string; safety: number; order: string; order_hash: string; last: string;
+  transitions: number; rejected: number; ticks: number; overruns: number; period_ns: number; max_late_ns: number;
+  max_exec_ns: number; late_hist: number[]; journal_records: number; journal_queue_max: number; journal_errors: number;
+};
+export type Ilk = {
+  ok: 1; origin: "software"; state: string; reasons: string; permit_seq: number; order_hash: string; arms: number;
+  trips: number; permit_ok: number; permit_denied: number; identity_rejects: number; detail: string;
+};
+export type Arm = {
+  ok: 1; origin: "simulated"; t_ns: number; station: number; target_station: number; moving: number; plunger_active: number;
+  syringe_ul: number; plunger_remaining_ul: number; force_mn: number; sash_closed: number; motion_cmds: number; stop_cmds: number;
+};
+export type Scale = { ok: 1; origin: "simulated"; seq: number; mass_ug: number; age_ns: number; valid: number; stale: number; fault: number; fails: number };
+export type Telemetry = {
+  v?: number; t_ns?: number; rx_ms?: number; link: "up" | "down";
+  ctrl?: Ctrl | Down; ilk?: Ilk | Down; arm?: Arm | Down; scale?: Scale | Down;
+};
+export type ActionResult = { action: string; label: string; rc: number; output: string; findings: Record<string, string>[]; ms: number; at: number };
+export type Order = Record<string, string> & { file: string; comment: string };

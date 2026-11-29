@@ -256,3 +256,22 @@ Append-only. One entry per gate: files changed, commands run, target used, test 
   - `docs/safety/safety-case.md` (one page);
   - `docs/evidence/timing-report.md`;
   - `docs/codelab/README.md` (steps 1–4; step 5, tracing, pending).
+
+## 2026-11-29 — Phase G: console (5 screens) on live QNX telemetry ✅ (3D twin not started)
+
+- `console/` (React + TS + Vite, 168 kB JS) served by `tools/bridge.py`, which uses the Python standard library only and listens on 127.0.0.1.
+  - The bridge streams `td_telemetry -s` from the target as `td_telemetry_t` (read-only, TEL-01..06) and relays it over SSE.
+  - Actions are a fixed allowlist mapped to constant commands run as `tdctl_t` or `gateway_t`. No browser text reaches a shell; an unknown action gets 403.
+- Screens:
+  - **Order queue:** synthetic orders; drafts are marked "awaiting pharmacist" and cannot be submitted.
+  - **Verify:** the F3 source text with the gateway draft (status per field, evidence quoted from the same file, injection flagged) next to the deterministic rules result.
+  - **Cell:** a 2D SVG of telemetry. The arm is drawn only at its reported station; while moving it gets an arrow, never an invented position. Shown alongside: sensors with origin tags, interlock reasons, and the loop-timing histogram.
+  - **Fault lab:** F1–F9 cards with expected outcome, trigger buttons and target output. Verdicts come from `make judge`, not from this page.
+  - **Certificate & replay:** `/api/replay` re-verifies the hash chain, then shows the certificate and the order timeline.
+- Verified live against the baked secure image:
+  - a normal order RELEASED, with its certificate shown (chain verified, 234 records);
+  - F3 from the console;
+  - F6 from the console: kill → HB_STALE trip → SLM restart → QUARANTINE.
+- Screenshots: `docs/evidence/screenshots/2026-11-29_console_*.png`, taken with headless Chromium over the DevTools protocol on the live stream.
+- **Honest finding:** with the console, bridge and headless browser on the same laptop, the controller showed 24 overruns in 22 219 ticks and 112 ms worst-case lateness. This is host contention; see `timing-report.md`. Record the demo with the console on a second machine, or accept and state it.
+- **Not done:** 3D twin, which was deliberately deferred; a QR code on the certificate; an operator-identity prompt (the console uses the fixed demo operator OP-CONSOLE).

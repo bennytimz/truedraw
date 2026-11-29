@@ -46,6 +46,10 @@ In every window of both tables, all orders were released, no interlock trips occ
 3. **SCHED_SPORADIC versus RR:** before the fix, sporadic was no better than RR on the tail (≥ 5 ms: 28 against 17). After the fix both are similar. With correct priorities, the budget matters less here because Zone A is above the gateway either way. This is reported as observed, not as an advantage of sporadic scheduling.
 4. **Spikes without any load exist.** One unloaded window after the fix had 2 overruns. Earlier runs saw worst-case lateness from 6 ms to 48 ms, on different runs. These come from the environment, most likely the host scheduling the QEMU vCPU threads under WSL2. That is a hypothesis, not yet shown with a kernel trace.
 
+## Observation: console and browser on the same laptop
+
+With the bridge (`tools/bridge.py`), the console and a headless Chromium all running on the same host as QEMU, the controller recorded **24 overruns in 22 219 ticks**, a worst-case lateness of **112 ms** and a worst-case execution time of 67 ms. Without that host load, the F9 windows above showed 0–2 overruns per window. This is direct evidence that the host, not QNX, is the limiting factor in this setup. For the demo video and for timing evidence, run the console on a second machine, or capture timing with the console closed.
+
 ## Limits
 
 - Few windows: 3 or 4 per mode. These are observations, not statistics; no percentiles are claimed.

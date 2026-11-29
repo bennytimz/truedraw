@@ -1,0 +1,58 @@
+import { useEffect, useState } from "react";
+import type { ActionResult, Order } from "./types";
+import { useTelemetry, runAction, ok, STALE_MS } from "./telemetry";
+import { Queue } from "./Queue";
+import { Verify } from "./Verify";
+import { Cell } from "./Cell";
+import { FaultLab } from "./FaultLab";
+import { Audit } from "./Audit";
+import { Pill } from "./ui";
+
+const SCREENS = ["Order queue", "Verify", "Cell", "Fault lab", "Certificate & replay"] as const;
+type Screen = (typeof SCREENS)[number];
+const DISCLAIMER = "TrueDraw is a research prototype built for the QNX Global Hackathon. It is not a medical device, has not been clinically validated, and must not be used to prepare medication for patients.";
+
+export default function App() {
+  const slug = (x: string) => x.toLowerCase().replace(/[^a-z]+/g, "-").replace(/-$/, "");
+  const fromHash = () => SCREENS.find((x) => slug(x) === location.hash.slice(1)) ?? "Cell";
+  const [screen, setScreenState] = useState<Screen>(fromHash());
+  const setScreen = (x: Screen) => { location.hash = slug(x); setScreenState(x); };
+  useEffect(() => { const f = () => setScreenState(fromHash()); addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
+  const { t, ageMs } = useTelemetry();
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [history, setHistory] = useState<ActionResult[]>([]);
+  useEffect(() => { fetch("/api/orders").then((r) => r.json()).then(setOrders).catch(() => setOrders([])); }, []);
+  const stale = t.link !== "up" || ageMs > STALE_MS;
+  const run = async (a: string) => {
+    setBusy(true);
+    try { const r = await runAction(a); setHistory((h) => [...h.slice(-30), r]); } finally { setBusy(false); }
+  };
+  const last = history[history.length - 1];
+  const rx = history.filter((h) => h.action === "f3-injection").slice(-1)[0];
+  const c = ok(t.ctrl) ? t.ctrl : undefined;
+  const k = ok(t.ilk) ? t.ilk : undefined;
+  return (
+    <div className="app">
+      <header className="top">
+        <div className="brand"><b>TrueDraw</b><span className="muted">Every dose, measured.</span></div>
+        <nav>{SCREENS.map((s) => <button key={s} className={s === screen ? "on" : ""} onClick={() => setScreen(s)}>{s}</button>)}</nav>
+        <div className="status">
+          <span className="k">Controller</span><Pill state={c?.state} stale={stale} />
+          <span className="k">Interlock</span><Pill state={k?.state} stale={stale} />
+          <span className={`link ${stale ? "down" : "up"}`} title="Telemetry from the QNX target via tools/bridge.py">
+            {t.link !== "up" ? "QNX link down" : stale ? `telemetry ${Math.round(ageMs / 100) / 10} s old` : "QNX live"}
+          </span>
+        </div>
+      </header>
+      <main>
+        {screen === "Order queue" && <Queue orders={orders} t={t} stale={stale} run={run} busy={busy} last={last} />}
+        {screen === "Verify" && <Verify orders={orders} run={run} busy={busy} last={last} rx={rx} />}
+        {screen === "Cell" && <Cell t={t} stale={stale} />}
+        {screen === "Fault lab" && <FaultLab t={t} stale={stale} run={run} busy={busy} history={history} />}
+        {screen === "Certificate & replay" && <Audit />}
+      </main>
+      <footer className="foot">{DISCLAIMER} The robot, scale and vials are simulated; control and safety run on QNX 8.0.</footer>
+    </div>
+  );
+}
