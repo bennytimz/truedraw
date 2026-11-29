@@ -52,7 +52,7 @@ Two layers, both on the `--secpol=secure` image:
 | `rules_t` | `interlock_t` |
 | `controller_t` | `rules_t`, `interlock_t`, `arm_resmgr_t`, `scale_resmgr_t` (not the plant) |
 | `gateway_t` (untrusted) | `rules_t` only |
-| `tdctl_t` (operator) | `plant_t`, `rules_t`, `interlock_t`, `controller_t`, `arm_resmgr_t`, `devb_t` |
+| `tdctl_t` (operator) | `plant_t`, `rules_t`, `interlock_t`, `controller_t`, `devb_t`. **No `/dev/arm`** (D-11) |
 | `td_test_t` | all Zone A services (observation, attack simulation) |
 | `user_root_t` (root ssh shell) | none of the above. It may only start them with `on -T` |
 

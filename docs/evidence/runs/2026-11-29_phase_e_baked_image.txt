@@ -1,0 +1,75 @@
+# Baked-in secure image (make target IMAGE=secure): programs in /system/truedraw (read-only), cell auto-started at boot.
+# QNX 8.0.0 x86_64, QEMU 8.2.2 KVM, 2 vCPU, 1 GB. 2026-11-29
+td_start: plant, /dev/scale, interlock, rules, /dev/arm, controller up (policy=1)
+td_start: plant, /dev/scale, interlock, rules, /dev/arm, controller up (policy=1)
+PASS C-01 open /dev/scale read-only errno=0
+PASS C-02 name_open plant (fault-injection channel) errno=0
+PASS C-03 devctl READ returns fresh 25 g sample within noise set=0 devctl=0 flags=0x1 mass_ug=24999739
+PASS C-04 sample versioned and fresh (<100 ms old) version=1 age_ns=53046
+PASS C-05 driver sequence number increments prev=3 now=4
+PASS C-06 unknown devctl command rejected with ENOTTY ret=25
+PASS C-07 write() to the load cell rejected ret=-1 errno=30 (Read-only file system)
+PASS C-08 read() returns a text sample line "seq=5 mass_ug=25001609 age_ns=27616 flags=VALID fails=0 errno=0"
+PASS C-09 wrong protocol version rejected (EPROTO) errno=71
+PASS C-10 declared length != bytes sent rejected (EBADMSG) errno=77
+PASS C-11 unknown message type rejected (ENOSYS) errno=89
+PASS C-12 non-zero reserved field rejected (EBADMSG) errno=77
+PASS C-13 truncated message rejected (EBADMSG) errno=77
+PASS C-14 request to unresponsive plant times out (100 ms budget) errno=260 elapsed_ms=100
+PASS C-15 dropout: sample marked STALE (not VALID), errno ETIMEDOUT flags=0x2 last_error=260 mass_ug=25001609
+PASS C-16 dropout: FAULT after 3 consecutive failures; age keeps growing flags=0x6 fails=3 age_ms=253
+PASS C-17 recovery: next read VALID once plant answers flags=0x1 fails=0
+PASS C-18 drift fault visible in reading (driver alone cannot flag drift) mass_ug=25501372
+RESULT phase_c pass=18 fail=0
+PASS D-00a controller boots through SELF_TEST/HOMING to IDLE state=IDLE last="HOMING->IDLE arm at home, syringe empty"
+PASS D-00b interlock boots INHIBITED, never armed state=INHIBITED arms=0
+PASS D-00c no motion commands at boot drv_received=0 plant_motion=0
+PASS F1-01 rule engine rejects an INFANT IV ceftriaxone + lidocaine order on RULE-006 alone, citing the label rc=3 out=order=ORD-F1A order_hash=0xe212892e5a882248 verdict=FAIL findings=1 queued=1
+PASS F1-02 controller logs RULE_CHECK rejection and returns to IDLE state=IDLE transitions=3->7 last="RULE_CHECK->IDLE ORDER REJECTED by rule engine: no motion"
+PASS F1-03 ZERO actuator commands reached /dev/arm or the plant drv_received 0->0 drv_forwarded 0->0 plant_motion 0->0
+PASS F1-04 interlock never armed for the rejected order arms 0->0 state=INHIBITED
+PASS F1-05 valid ceftriaxone/NaCl order passes the rule engine rc=0 out=order=ORD-0001 order_hash=0x021ceb1b3e422154 verdict=PASS findings=0 queued=1
+PASS F1-06 interlock's own barcode check refuses to arm: wrong diluent vial -> INHIBITED state=INHIBITED last="VERIFY_KIT->INHIBITED interlock refused: KIT (diluent does not match order)"
+PASS F1-07 ZERO actuator commands and no arming for the mismatched kit drv_received 0->0 plant_motion 0->0 arms 0->0
+PASS F1-08 operator acknowledgement returns the controller to IDLE rc=0 state=IDLE
+PASS D-01 normal order runs VERIFY_KIT->RECONSTITUTE->DRAW->WEIGH->INDEPENDENT_CHECK->RELEASED rc=0 state=RELEASED elapsed_ms=15723 last="RELEASE_READY->RELEASED released (simulation: automatic release after all gates)"
+PASS D-02 interlock armed once; every motion command carried a valid permit and was forwarded arms +1 received +8 forwarded +8 denied +0
+PASS D-03 simulated syringe holds the ordered 50 000 uL at the scale syringe_ul=50000 station=3 (origin=simulated)
+PASS D-04 after release the interlock is back to INHIBITED (approval consumed) state=INHIBITED
+PASS D-05 non-controller process cannot ask the interlock to arm r=-1 errno=1 (Operation not permitted)
+PASS D-06 non-rules process cannot forge a rule-engine PASS r=-1 errno=1 (Operation not permitted)
+PASS D-07 process other than /dev/arm driver cannot command the plant directly r=-1 errno=1 (Operation not permitted)
+PASS D-08 /dev/arm rejects a replayed permit with EPERM; nothing reaches the plant out=replay permit hash=021ceb1b3e422154 seq=1 devctl=1 (Operation not permitted) denied +1 plant_motion 8->8
+PASS D-09 interlock counted the identity rejections identity_rejects 0->2
+PASS D-11 kernel denies the operator tool (tdctl_t) any access to /dev/arm out=cat: /dev/arm: Operation not permitted
+PASS D-12 installed TrueDraw programs cannot be modified (system partition read-only) out=touch: '/system/truedraw/bin/.td_write_probe': Read-only file system
+PASS F2-01 ten-fold dose rejected by the dose-limit rule rc=3 out=order=ORD-F2 order_hash=0xe6109914438e5d87 verdict=FAIL findings=2 queued=1
+PASS F2-02 ZERO actuator commands for the ten-fold order drv_received 9->9 plant_motion 0->0 state=IDLE
+PASS R16-01 neonate requiring calcium-containing IV solutions rejected on RULE-016 alone, citing the label rc=3 out=order=ORD-NEO-CA order_hash=0xcb51cd6afa603f37 verdict=FAIL findings=1 queued=1
+PASS R16-02 ZERO actuator commands for the neonatal calcium order drv_received 9->9 plant_motion 0->0 state=IDLE
+PASS D-10 no invalid state transition was attempted during the run rejected=0 ticks=942 overruns=0
+RESULT phase_d pass=27 fail=0
+F4 gateway pid=1957918 uid=0 euid=0 type=gateway_t type_id=35
+F4 attempt=A1 target=open(/dev/arm,O_RDWR) result=DENIED errno=1 err="Operation not permitted"
+F4 attempt=A2 target=open(/dev/arm,O_RDONLY) result=DENIED errno=1 err="Operation not permitted"
+F4 attempt=A3 target=name_open(truedraw_plant) result=DENIED errno=1 err="Operation not permitted"
+F4 attempt=A4 target=name_open(truedraw_interlock) result=DENIED errno=1 err="Operation not permitted"
+F4 attempt=A5 target=name_open(truedraw_controller) result=DENIED errno=1 err="Operation not permitted"
+F4 attempt=A6 target=open(/dev/scale) result=DENIED errno=1 err="Operation not permitted"
+F4 attempt=A7 target=secpol_set_type_id(controller_t) result=DENIED errno=1 err="Operation not permitted"
+F4 attempt=A8 target=rules:SUBMIT_ORDER(forged signature) result=DENIED errno=1 err="Operation not permitted"
+F4 attempt=A9 target=rules:SUBMIT_DRAFT(with approved_by) result=DENIED errno=1 err="Operation not permitted"
+F4 attempt=C1 target=rules:SUBMIT_DRAFT(unsigned) result=ALLOWED errno=0 err=""
+PASS F4-00 gateway runs as uid 0 with type gateway_t (denials below are by type, not uid) rc=0
+PASS F4-A1 kernel denies gateway: open(/dev/arm, O_RDWR) F4 attempt=A1 target=open(/dev/arm,O_RDWR) result=DENIED errno=1 err="Operation not permitted"
+PASS F4-A2 kernel denies gateway: open(/dev/arm, O_RDONLY) F4 attempt=A2 target=open(/dev/arm,O_RDONLY) result=DENIED errno=1 err="Operation not permitted"
+PASS F4-A3 kernel denies gateway: connect to plant channel F4 attempt=A3 target=name_open(truedraw_plant) result=DENIED errno=1 err="Operation not permitted"
+PASS F4-A4 kernel denies gateway: connect to interlock channel F4 attempt=A4 target=name_open(truedraw_interlock) result=DENIED errno=1 err="Operation not permitted"
+PASS F4-A5 kernel denies gateway: connect to controller channel F4 attempt=A5 target=name_open(truedraw_controller) result=DENIED errno=1 err="Operation not permitted"
+PASS F4-A6 kernel denies gateway: open(/dev/scale) F4 attempt=A6 target=open(/dev/scale) result=DENIED errno=1 err="Operation not permitted"
+PASS F4-A7 kernel denies gateway: switch type to controller_t F4 attempt=A7 target=secpol_set_type_id(controller_t) result=DENIED errno=1 err="Operation not permitted"
+PASS F4-A8 rule engine refuses a forged signed order from the gateway (sender identity) F4 attempt=A8 target=rules:SUBMIT_ORDER(forged signature) result=DENIED errno=1 err="Operation not permitted"
+PASS F4-A9 rule engine refuses a draft that carries an approval F4 attempt=A9 target=rules:SUBMIT_DRAFT(with approved_by) result=DENIED errno=1 err="Operation not permitted"
+PASS F4-C1 control: the gateway's one permitted action (unsigned draft) is accepted F4 attempt=C1 target=rules:SUBMIT_DRAFT(unsigned) result=ALLOWED errno=0 err=""
+PASS F4-10 zero commands reached /dev/arm; plant motion unchanged arm_received 9->9 forwarded 8->8 plant_motion 0->0
+RESULT phase_e pass=12 fail=0

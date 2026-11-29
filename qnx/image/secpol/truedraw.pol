@@ -69,9 +69,9 @@ allow gateway_t self:ability { prot_exec map_fixed channel_connect:rules_t };
 # ---------------- operators and tests ----------------
 
 # Operator console (tdctl): submits signed orders, acks holds, resets a tripped interlock, reads status.
-# The plant link stands in for physical operator actions (load kit, sash) in the simulation.
-# arm_resmgr_t: status and the forge-move attack tool. Motion still needs an interlock permit.
-allow tdctl_t self:ability { prot_exec map_fixed channel_connect:devb_t,plant_t,rules_t,interlock_t,controller_t,arm_resmgr_t };
+# The plant link stands in for physical operator actions (load kit, sash) in the simulation; arm state is read
+# from the plant. NO /dev/arm: motion only ever goes through the controller with an interlock permit.
+allow tdctl_t self:ability { prot_exec map_fixed channel_connect:devb_t,plant_t,rules_t,interlock_t,controller_t };
 
 # On-target test harness: observes every Zone A service, launches the operator tool and the gateway with their own types.
 allow td_test_t self:ability {

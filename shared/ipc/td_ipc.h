@@ -26,6 +26,10 @@
 #define TD_REPLY_BIT     0x8000u
 
 /* Names registered with name_attach(): /dev/name/local/<name> */
+/* Install layout (baked into the image by qnx/image/build-image.sh): read-only programs and data in
+ * TD_HOME (system partition), writable logs in TD_VAR (data partition). */
+#define TD_HOME          "/system/truedraw"
+#define TD_VAR           "/data/var/truedraw"
 #define TD_PLANT_NAME    "truedraw_plant"
 #define TD_RULES_NAME    "truedraw_rules"
 #define TD_ILK_NAME      "truedraw_interlock"

@@ -93,3 +93,31 @@ Append-only. One entry per gate: files changed, commands run, target used, test 
   - Binaries are deployed by scp, not baked into the image.
   - One `tdctl status` during the failed first secure run showed `overruns=20` over 4454 ticks. That run had the identity bug, and loop timing has not been measured (Phase H).
   - F5–F8 still to do.
+
+## 2026-11-29 — Clinical review changes (awaiting reviewer confirmation) + Phase E gaps closed ✅
+
+- **Clinical (reviewer: founder, final-year pharmacy student; "approved with changes"):**
+  - S1 and S2 were re-downloaded; their SHA-256s match the pinned values.
+  - Added a narrow paediatric/neonatal scope, quoted verbatim from S1 and corroborated by S2: RULE-011 (required patient data; unknown is never "no"), RULE-012 (100 mg/kg upper envelope, indication not modelled), RULE-013 (neonate ≤ 28 days), RULE-014 (premature, PMA < 41 weeks), RULE-015 (hyperbilirubinemic neonate) and RULE-016 (neonate requiring calcium-containing IV solutions).
+  - The 40 mg/mL limit is relabelled "IV infusion concentration range per label; direct IV injection not modelled".
+  - `POLICY:adult-only-scope` is removed.
+  - Seven interpretations are listed in `docs/clinical/sources.md` for the reviewer to confirm.
+  - Status is `UNDER REVIEW` until the reviewer confirms the quotes; the review log is filled in after that.
+- **F1 is now an infant order** (4 months, 6 kg, 300 mg in 10 mL) and fails on **RULE-006 alone** (host check and F1-01 on target). RULE-016 has host checks and target tests R16-01/02 (findings=1; 0 actuator commands).
+- **Execution limit made explicit:** the simulated cell prepares only whole-vial IV preparations. The controller refuses anything else before motion (`NOT PREPARED`); this is not a clinical rule.
+- **Gap 1, programs baked into the image:**
+  - `build-image.sh` puts the binaries, drug library and orders into `/system/truedraw` (read-only after boot, D-12) and starts the cell at boot with typed launches. Logs go to `/data/var/truedraw/log`.
+  - New flow: `make image` / `boot` / `test-target` / `target`; scp deploy removed.
+  - The boot-started processes show the correct types in `pidin -f an_`.
+- **Gap 2, `tdctl` has no route to `/dev/arm`:**
+  - `channel_connect:arm_resmgr_t` removed from `tdctl_t`.
+  - `tdctl status` reads arm state from the plant.
+  - The `forge-move` tool was removed. D-08's permit replay now runs from the test harness.
+  - New D-11: `on -T tdctl_t cat /dev/arm` → `Operation not permitted`.
+- **Results (baked secure image, KVM):**
+  - host: `test_rules 72/0` (+32), other suites unchanged;
+  - target: `phase_c 18/0`, `phase_d 27/0`, `phase_e 12/0`, ×3 clean restarts (`runs/2026-11-29_phase_e_baked_image.txt`).
+- **Unverified / limits:**
+  - Root can remount `/system` read-write (the generated system policy grants filesystem abilities to root).
+  - Services still run as uid 0.
+  - The clinical record is not yet marked REVIEWED.

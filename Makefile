@@ -1,8 +1,10 @@
 # TrueDraw build.
 #   make test-host      build + run portable-module unit tests on the Ubuntu host (gcc)
 #   make qnx            cross-build QNX 8.0 x86_64 binaries (needs: source ~/qnx800/qnxsdp-env.sh)
-#   make deploy         copy QNX binaries to the running QEMU target (/data/home/root/truedraw)
-#   make test-target    start plant + drivers on the target and run on-target tests
+#   make image          bake them into a QNX image (IMAGE=secure|open|plain, default secure)
+#   make boot           (re)boot that image in QEMU and wait for "Startup complete" (cell auto-starts)
+#   make test-target    restart the cell on the running target and run the on-target tests
+#   make target         image + boot + test-target
 SHELL := /bin/bash
 
 HOST_CC     ?= gcc
@@ -24,7 +26,7 @@ QNX_BINS   := $(QB)/plant $(QB)/scale_resmgr $(QB)/td_telemetry $(QB)/test_phase
               $(QB)/arm_resmgr $(QB)/interlock $(QB)/rules $(QB)/controller $(QB)/tdctl $(QB)/test_phase_d \
               $(QB)/gateway $(QB)/test_phase_e
 
-.PHONY: all test-host qnx deploy test-target clean
+.PHONY: all test-host qnx image boot test-target target clean
 all: test-host
 
 # ---------- host ----------
@@ -71,16 +73,28 @@ $(QB)/test_phase_e: tests/target/test_phase_e.c $(QDEPS) | $(QB)
 SSH_PORT ?= 2222
 SSH_OPTS := -i $(HOME)/.ssh/truedraw_qnx -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR
 TGT      := root@127.0.0.1
-TDIR     := /data/home/root/truedraw
+TDIR     := /system/truedraw
+IMAGE    ?= secure
+VMDIR_secure := qnx/image/vm-secure
+VMDIR_open   := qnx/image/vm-secpol
+VMDIR_plain  := qnx/image/vm-plain
+VMDIR    := $(VMDIR_$(IMAGE))
 
-deploy: qnx
-	ssh $(SSH_OPTS) -p $(SSH_PORT) $(TGT) 'mkdir -p $(TDIR)/bin $(TDIR)/log $(TDIR)/etc $(TDIR)/orders; [ -f $(TDIR)/bin/td_start.sh ] && sh $(TDIR)/bin/td_start.sh stop; true'
-	scp $(SSH_OPTS) -P $(SSH_PORT) $(QNX_BINS) qnx/tools/td_start.sh $(TGT):$(TDIR)/bin/
-	scp $(SSH_OPTS) -P $(SSH_PORT) data/druglib.txt $(TGT):$(TDIR)/etc/
-	scp $(SSH_OPTS) -P $(SSH_PORT) data/orders/*.txt $(TGT):$(TDIR)/orders/
+image: qnx
+	qnx/image/build-image.sh $(IMAGE)
 
-test-target: deploy
-	ssh $(SSH_OPTS) -p $(SSH_PORT) $(TGT) 'TD_TODAY=$(shell date +%Y-%m) sh $(TDIR)/bin/td_start.sh restart && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_c && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_d && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_e'
+boot:
+	@for d in $(VMDIR_secure) $(VMDIR_open) $(VMDIR_plain) qnx/image/vm; do [ -f $$d/output/qemu.pid ] && TD_VM=$(CURDIR)/$$d qnx/image/run-qemu.sh --stop >/dev/null; done; true
+	TD_VM=$(CURDIR)/$(VMDIR) qnx/image/run-qemu.sh
+	@for i in $$(seq 1 90); do grep -q "Startup complete" $(VMDIR)/output/qemu.out 2>/dev/null && break; sleep 1; done; \
+	  grep -q "Startup complete" $(VMDIR)/output/qemu.out || { echo "boot: no 'Startup complete' within 90 s"; tail -20 $(VMDIR)/output/qemu.out; exit 1; }
+	@for i in $$(seq 1 30); do ssh $(SSH_OPTS) -o ConnectTimeout=2 -p $(SSH_PORT) $(TGT) true 2>/dev/null && break; sleep 1; done
+	@grep -E "td_start" $(VMDIR)/output/qemu.out || true
+
+test-target:
+	ssh $(SSH_OPTS) -p $(SSH_PORT) $(TGT) 'sh $(TDIR)/bin/td_start.sh restart && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_c && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_d && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_e'
+
+target: image boot test-target
 
 $(HB) $(QB):
 	mkdir -p $@

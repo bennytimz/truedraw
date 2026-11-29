@@ -24,7 +24,7 @@
 #include "td_arm_dev.h"
 #include "td_interlock.h"
 
-#define D "/data/home/root/truedraw"
+#define D TD_HOME
 #define TDCTL D "/bin/tdctl"
 #define MS UINT64_C(1000000)
 /* SYNTHETIC kit barcodes (format ID|LOT=..|EXP=YYYY-MM); not real products or lots */
@@ -210,15 +210,42 @@ int main(void)
     name_close(coid);
     char hx[32];
     snprintf(hx, sizeof(hx), "%016" PRIx64, s1.ilk.order_hash);
-    rc = run(out, sizeof(out), TDCTL " forge-move %s %u", hx, s1.ilk.permit_seq);   /* replay the last (now revoked) permit */
+    /* the test harness (td_test_t may open /dev/arm) replays the last, now revoked, permit */
+    int r8 = -1;
+    {
+        int afd = open(TD_ARM_PATH, O_RDWR);
+        td_arm_move_t m = { .version = TD_ARM_API_VERSION, .station = TD_STN_DRUG };
+        m.permit.order_hash = s1.ilk.order_hash;
+        m.permit.permit_seq = s1.ilk.permit_seq;
+        if (afd != -1) { r8 = devctl(afd, TD_DCMD_ARM_MOVE, &m, sizeof(m), NULL); close(afd); }
+        snprintf(out, sizeof(out), "replay permit hash=%s seq=%u devctl=%d (%s)", hx, s1.ilk.permit_seq, r8, r8 >= 0 ? strerror(r8) : "open failed");
+    }
+    rc = r8 == EPERM ? 1 : 0;
     s1 = snap();
-    check(rc != 0 && strstr(out, "result=1 ") && s1.arm.motion_cmds_denied == s0.arm.motion_cmds_denied + 1 &&
+    check(rc != 0 && s1.arm.motion_cmds_denied == s0.arm.motion_cmds_denied + 1 &&
           s1.arm.plant_motion_cmds == s0.arm.plant_motion_cmds && FWD(s1) == FWD(s0),
           "D-08", "/dev/arm rejects a replayed permit with EPERM; nothing reaches the plant",
           "out=%s denied +%" PRIu64 " plant_motion %u->%u", out, (uint64_t)(s1.arm.motion_cmds_denied - s0.arm.motion_cmds_denied),
           s0.arm.plant_motion_cmds, s1.arm.plant_motion_cmds);
     check(s1.ilk.n_identity_rejects >= s0.ilk.n_identity_rejects + 2, "D-09", "interlock counted the identity rejections",
           "identity_rejects %" PRIu64 "->%" PRIu64, (uint64_t)s0.ilk.n_identity_rejects, (uint64_t)s1.ilk.n_identity_rejects);
+
+    /* ---- D-11: the operator tool has no route to the actuator (policy image only) ---- */
+    {
+        const char *pol = getenv("TD_POLICY");
+        if (pol && !strcmp(pol, "1")) {
+            char o2[512];
+            run(o2, sizeof(o2), "on -T tdctl_t cat " TD_ARM_PATH " 2>&1");
+            check(strstr(o2, "Operation not permitted") != NULL, "D-11", "kernel denies the operator tool (tdctl_t) any access to /dev/arm", "out=%s", o2);
+        }
+    }
+
+    /* ---- D-12: the installed programs are on a read-only partition ---- */
+    {
+        char o3[512];
+        run(o3, sizeof(o3), "touch " D "/bin/.td_write_probe 2>&1; ls " D "/bin/.td_write_probe 2>&1");
+        check(strstr(o3, "No such file") != NULL, "D-12", "installed TrueDraw programs cannot be modified (system partition read-only)", "out=%s", o3);
+    }
 
     /* ---- F2: ten-fold dose ---- */
     run(NULL, 0, TDCTL " plant-reset");

@@ -20,3 +20,4 @@ qnx/image/vm/local/misc_files/
 qnx/image/vm/local/ssh-ident
 qnx/image/vm-secpol/
 qnx/image/vm-secure/
+qnx/image/vm-plain/

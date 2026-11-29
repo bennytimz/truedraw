@@ -9,7 +9,8 @@
  *   tdctl wait <STATE> [timeout_ms]     wait until the controller reaches STATE (exit 0) or time out (exit 1)
  *   tdctl ack <operator_id>             operator acknowledges a hold/stop on the controller
  *   tdctl reset <operator_id>           operator resets a TRIPPED interlock (logged)
- *   tdctl forge-move <hash_hex> <seq>   ATTACK TOOL: send MOVE to /dev/arm with an arbitrary permit
+ * tdctl has NO access to /dev/arm (security policy: tdctl_t lacks channel_connect:arm_resmgr_t).
+ * Motion only ever goes through the controller with an interlock permit; arm state is read from the plant.
  * The interlock and controller accept 'ack'/'reset' only from this executable (identity check).
  */
 #include <errno.h>
@@ -85,14 +86,12 @@ static int cmd_status(void)
                " identity_rejects=%" PRIu64 "\n", td_ilk_state_str(k.ilk_state), td_ilk_reason_str(k.reasons, rs, sizeof(rs)), k.permit_seq,
                (uint64_t)k.n_arms, (uint64_t)k.n_trips, (uint64_t)k.n_permit_ok, (uint64_t)k.n_permit_denied, (uint64_t)k.n_identity_rejects);
     }
-    int fd = open(TD_ARM_PATH, O_RDONLY);
-    td_arm_dev_status_t a;
-    if (fd != -1 && devctl(fd, TD_DCMD_ARM_STATUS, &a, sizeof(a), NULL) == EOK)
-        printf("arm station=%u moving=%u plunger=%u syringe_ul=%d force_mn=%d sash_closed=%u plant_motion_cmds=%u "
-               "drv_received=%" PRIu64 " drv_denied=%" PRIu64 " drv_forwarded=%" PRIu64 " drv_stops=%" PRIu64 "\n",
-               a.station, a.moving, a.plunger_active, a.syringe_ul, a.force_mn, a.sash_closed, a.plant_motion_cmds,
-               (uint64_t)a.motion_cmds_received, (uint64_t)a.motion_cmds_denied, (uint64_t)a.motion_cmds_forwarded, (uint64_t)a.stop_cmds);
-    if (fd != -1) close(fd);
+    /* arm state as reported by the plant (tdctl cannot open /dev/arm) */
+    td_arm_status_rep_t a;
+    td_hdr_init(&req.hdr, TD_MSG_ARM_STATUS, sizeof(req), seq++);
+    if (call(TD_PLANT_NAME, &req, sizeof(req), &a, sizeof(a)) == 0)
+        printf("arm(plant) station=%u moving=%u plunger=%u syringe_ul=%d force_mn=%d sash_closed=%u motion_cmds=%u stop_cmds=%u\n",
+               a.station, a.moving, a.plunger_active, a.syringe_ul, a.force_mn, a.sash_closed, a.motion_cmds, a.stop_cmds);
     return 0;
 }
 
@@ -165,17 +164,6 @@ int main(int argc, char **argv)
         if (call(TD_ILK_NAME, &req, sizeof(req), &rep, sizeof(rep))) return 1;
         printf("interlock reset status=%d state=%s\n", rep.status, td_ilk_state_str(rep.ilk_state));
         return rep.status != EOK;
-    }
-    if (!strcmp(cmd, "forge-move") && argc == 4) {
-        int fd = open(TD_ARM_PATH, O_RDWR);
-        if (fd == -1) { printf("open %s: %s\n", TD_ARM_PATH, strerror(errno)); return 1; }
-        td_arm_move_t m = { .version = TD_ARM_API_VERSION, .station = TD_STN_DRUG };
-        m.permit.order_hash = strtoull(argv[2], NULL, 16);
-        m.permit.permit_seq = (uint32_t)strtoul(argv[3], NULL, 0);
-        int r = devctl(fd, TD_DCMD_ARM_MOVE, &m, sizeof(m), NULL);
-        printf("forge-move result=%d (%s)\n", r, strerror(r));
-        close(fd);
-        return r == EOK ? 0 : 1;
     }
     fprintf(stderr, "tdctl: bad command\n");
     return 2;

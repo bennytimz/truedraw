@@ -1,6 +1,6 @@
 /*
  * Phase E on-target tests (safety & security). Runs ON the QNX target as td_test_t, after
- * `td_start.sh restart`:   sh td_start.sh test /data/home/root/truedraw/bin/test_phase_e
+ * `td_start.sh restart`:   sh /system/truedraw/bin/td_start.sh test /system/truedraw/bin/test_phase_e
  *
  * F4 - compromised AI gateway. The gateway (type gateway_t, deliberately run as uid 0) tries
  *      every route to the actuator. PASS requires, with the security policy active:
@@ -27,7 +27,7 @@
 #include "td_qnx.h"
 #include "td_arm_dev.h"
 
-#define D "/data/home/root/truedraw"
+#define D TD_HOME
 
 static int npass, nfail;
 

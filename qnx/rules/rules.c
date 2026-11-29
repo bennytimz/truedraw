@@ -77,7 +77,7 @@ static char *slurp(const char *path)
 
 int main(int argc, char **argv)
 {
-    const char *libpath = "/data/home/root/truedraw/etc/druglib.txt";
+    const char *libpath = TD_HOME "/etc/druglib.txt";
     int c;
     while ((c = getopt(argc, argv, "l:")) != -1) {
         if (c == 'l') libpath = optarg;
