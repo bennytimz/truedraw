@@ -21,3 +21,5 @@ qnx/image/vm/local/ssh-ident
 qnx/image/vm-secpol/
 qnx/image/vm-secure/
 qnx/image/vm-plain/
+__pycache__/
+*.pyc
