@@ -12,7 +12,7 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-VM="$HERE/vm"
+VM="${TD_VM:-$HERE/vm}"   # TD_VM=$HERE/vm-secpol for the security-policy image
 SSH_PORT="${SSH_PORT:-2222}"
 RAM="${RAM:-1G}"
 CPUS="${CPUS:-2}"

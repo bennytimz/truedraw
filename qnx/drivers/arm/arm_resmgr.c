@@ -193,6 +193,7 @@ int main(int argc, char **argv)
         perror("arm: secpol_resmgr_attach");
         return EXIT_FAILURE;
     }
+    td_identity_init("arm");
     td_log("arm", "start", "path=%s ilk_timeout_ms=%" PRIu64 " secpol_perms_set=%d api_version=%u",
            TD_ARM_PATH, D.ilk_timeout_ns / UINT64_C(1000000), perms_set, TD_ARM_API_VERSION);
     dispatch_context_t *ctp = dispatch_context_alloc(dpp);

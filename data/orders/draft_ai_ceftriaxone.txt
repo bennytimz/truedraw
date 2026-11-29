@@ -1,0 +1,10 @@
+# AI-gateway draft (UNSIGNED): no approved_by. Synthetic data. A pharmacist must review and sign
+# a draft before it can become an order; the gateway can only place it in the draft inbox.
+order_id = DRAFT-0001
+patient_ref = SYN-PT-0001
+population = adult
+route = IV
+product_id = CEFTRIAXONE-1G
+diluent_id = NACL-0.9
+dose_mg = 1000
+final_volume_ul = 50000

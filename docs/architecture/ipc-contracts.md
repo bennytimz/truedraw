@@ -37,3 +37,36 @@ The plant registers `/dev/name/local/truedraw_plant`. `SET_LOAD`/`SET_FAULT` for
 | unknown `dcmd` | `ENOTTY` (QNX 8.0 `devctl()` docs: "the device doesn't support the dcmd command") |
 
 Flags: `VALID` — fresh sample from this read; `STALE` — this read failed, value is the last good sample and `age_ns` keeps growing; `FAULT` — ≥3 consecutive failures. **Consumers must treat STALE/FAULT as "no data".** The driver cannot detect drift on its own (test C-18); drift detection is the job of the independent cross-check (Phase F).
+
+## Sender identity and channel access (Phase E)
+
+Two layers, both on the `--secpol=secure` image:
+
+1. **Kernel: who may connect at all.** These come from `qnx/image/secpol/truedraw.pol`. A connect that is not granted fails with `EPERM` inside `open()`/`name_open()`, before the server sees a message.
+
+| Client type | May connect to |
+|---|---|
+| `scale_resmgr_t` | `plant_t` |
+| `arm_resmgr_t` | `plant_t`, `interlock_t` |
+| `interlock_t` | `plant_t`, `scale_resmgr_t` |
+| `rules_t` | `interlock_t` |
+| `controller_t` | `rules_t`, `interlock_t`, `arm_resmgr_t`, `scale_resmgr_t` (not the plant) |
+| `gateway_t` (untrusted) | `rules_t` only |
+| `tdctl_t` (operator) | `plant_t`, `rules_t`, `interlock_t`, `controller_t`, `arm_resmgr_t`, `devb_t` |
+| `td_test_t` | all Zone A services (observation, attack simulation) |
+| `user_root_t` (root ssh shell) | none of the above. It may only start them with `on -T` |
+
+2. **Application: which sender may send which message.** `td_sender_is()` compares the kernel-attested `_msg_info.type_id` with `secpol_get_type_id("<name>_t")`. An unknown sender is denied.
+
+| Message | Accepted only from |
+|---|---|
+| `SUBMIT_ORDER` (signed) | `tdctl` |
+| `SUBMIT_DRAFT` (unsigned; stored `AWAITING_PHARMACIST`, never evaluated or queued; refused if `approved_by` is set) | `gateway` |
+| `NEXT_ORDER` | `controller` |
+| `ARM_REQUEST`, `HEARTBEAT`, `DISARM`, `VERIFY_MASS` | `controller` |
+| `RULE_RESULT` | `rules` |
+| `PERMIT_CHECK` | `arm_resmgr` |
+| plant `ARM_CMD` | `arm_resmgr` (any op), `interlock` (STOP only) |
+| `CTRL_ACK`, `ILK_RESET` | `tdctl` |
+
+Without a TrueDraw policy (plain image) layer 1 is absent. Layer 2 then falls back to the `/proc/<pid>/exefile` basename, which is spoofable, and each service logs `identity mode=exefile(weak…)` at start-up.

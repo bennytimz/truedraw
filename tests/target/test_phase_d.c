@@ -50,10 +50,14 @@ static void check(int ok, const char *id, const char *desc, const char *fmt, ...
 static int run(char *out, size_t n, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
 static int run(char *out, size_t n, const char *fmt, ...)
 {
-    char cmd[512];
+    char cmd[512], full[560];
     va_list ap;
     va_start(ap, fmt); vsnprintf(cmd, sizeof(cmd), fmt, ap); va_end(ap);
-    FILE *p = popen(cmd, "r");
+    /* With a security policy the operator tool runs as its own type (tdctl_t), not the test's type */
+    const char *pol = getenv("TD_POLICY");
+    int typed = pol && !strcmp(pol, "1") && !strncmp(cmd, TDCTL, strlen(TDCTL));
+    snprintf(full, sizeof(full), "%s%s", typed ? "on -T tdctl_t " : "", cmd);
+    FILE *p = popen(full, "r");
     if (!p) return -1;
     size_t used = 0;
     if (out && n) out[0] = 0;

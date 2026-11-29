@@ -9,6 +9,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <sys/siginfo.h>
+#include <secpol/secpol.h>
 
 #include "td_qnx.h"
 
@@ -75,14 +76,41 @@ const char *td_sender_exe(pid_t pid, char *buf, size_t n)
     return buf;
 }
 
-int td_sender_is(pid_t pid, const char *names)
+static int g_id_mode = -1;
+static const char *td_type_name(uint32_t id);
+
+td_id_mode_t td_identity_init(const char *who)
 {
-    char exe[256];
-    td_sender_exe(pid, exe, sizeof(exe));
-    const char *base = strrchr(exe, '/');
-    base = base ? base + 1 : exe;
-    if (!*base) return 0;
-    size_t bl = strlen(base);
+    if (g_id_mode == -1) {
+        /* A compiled TrueDraw policy declares td_test_t (and the service types) */
+        g_id_mode = secpol_get_type_id(NULL, "td_test_t") != SECPOL_INVALID_TYPE ? TD_ID_SECPOL : TD_ID_EXEFILE;
+        uint32_t self = secpol_type_id();
+        const char *sn = g_id_mode == TD_ID_SECPOL ? td_type_name(self) : NULL;
+        td_log(who, "identity", "mode=%s self_type_id=%u self_type=%s",
+               g_id_mode == TD_ID_SECPOL ? "secpol_type" : "exefile(weak,spoofable;no compiled TrueDraw policy)",
+               self, sn ? sn : "-");
+    }
+    return (td_id_mode_t)g_id_mode;
+}
+
+td_id_mode_t td_identity_mode(void) { return g_id_mode == TD_ID_SECPOL ? TD_ID_SECPOL : TD_ID_EXEFILE; }
+
+/* Known TrueDraw security types. Compiled policies support name->id lookup (secpol_get_type_id) but on the
+ * QNX 8.0 secure image secpol_get_type_name() returned NULL for every id, so ids are compared, never names. */
+static const char *const TD_TYPES[] = { "plant", "scale_resmgr", "arm_resmgr", "interlock", "rules", "controller",
+                                        "gateway", "tdctl", "td_test" };
+
+static uint32_t type_id_of(const char *base, size_t l)
+{
+    char tn[48];
+    if (l + 3 > sizeof(tn)) return SECPOL_INVALID_TYPE;
+    memcpy(tn, base, l);
+    memcpy(tn + l, "_t", 3);
+    return secpol_get_type_id(NULL, tn);
+}
+
+static int name_in_list(const char *base, size_t bl, const char *names)
+{
     for (const char *s = names; *s; ) {
         const char *c = strchr(s, ',');
         size_t l = c ? (size_t)(c - s) : strlen(s);
@@ -91,6 +119,48 @@ int td_sender_is(pid_t pid, const char *names)
         s = c + 1;
     }
     return 0;
+}
+
+int td_sender_is(const struct _msg_info *info, const char *names)
+{
+    if (td_identity_init("identity") == TD_ID_SECPOL) {
+        /* Kernel-attested: procnto fills type_id from the sender's security type. Fail closed. */
+        if (info->type_id == SECPOL_INVALID_TYPE) return 0;
+        for (const char *s = names; *s; ) {
+            const char *c = strchr(s, ',');
+            size_t l = c ? (size_t)(c - s) : strlen(s);
+            uint32_t id = type_id_of(s, l);
+            if (id != SECPOL_INVALID_TYPE && id == info->type_id) return 1;
+            if (!c) break;
+            s = c + 1;
+        }
+        return 0;
+    }
+    char exe[256];
+    td_sender_exe(info->pid, exe, sizeof(exe));
+    const char *base = strrchr(exe, '/');
+    base = base ? base + 1 : exe;
+    if (!*base) return 0;
+    return name_in_list(base, strlen(base), names);
+}
+
+static const char *td_type_name(uint32_t id)
+{
+    for (unsigned i = 0; i < sizeof(TD_TYPES) / sizeof(TD_TYPES[0]); i++)
+        if (id != SECPOL_INVALID_TYPE && type_id_of(TD_TYPES[i], strlen(TD_TYPES[i])) == id) return TD_TYPES[i];
+    return NULL;
+}
+
+const char *td_sender_desc(const struct _msg_info *info, char *buf, size_t n)
+{
+    if (td_identity_mode() == TD_ID_SECPOL) {
+        const char *tn = td_type_name(info->type_id);
+        snprintf(buf, n, "type=%s%s(type_id=%u)", tn ? tn : "non-TrueDraw", tn ? "_t" : "", info->type_id);
+    } else {
+        char exe[200];
+        snprintf(buf, n, "exe=%s", td_sender_exe(info->pid, exe, sizeof(exe)));
+    }
+    return buf;
 }
 
 int td_tick_timer(int chid, uint64_t period_ns)

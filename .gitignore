@@ -18,3 +18,5 @@ qnx/hello/hello
 # mkqnximage per-machine secrets (host keys, QTD key, shadow) — regenerate locally
 qnx/image/vm/local/misc_files/
 qnx/image/vm/local/ssh-ident
+qnx/image/vm-secpol/
+qnx/image/vm-secure/

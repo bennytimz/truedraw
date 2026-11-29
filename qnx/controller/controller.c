@@ -388,7 +388,7 @@ static void *server(void *arg)
         } else if (msg.hdr.type == TD_MSG_CTRL_ACK) {
             td_ack_rep_t rep;
             td_reply_prep(&rep, sizeof(rep), &msg.hdr);
-            if (!td_sender_is(info.pid, "tdctl")) { MsgError(rcvid, EPERM); pthread_mutex_unlock(&mtx); continue; }
+            if (!td_sender_is(&info, "tdctl")) { MsgError(rcvid, EPERM); pthread_mutex_unlock(&mtx); continue; }
             msg.ack.operator_id[TD_ID_LEN - 1] = 0;
             if (!msg.ack.operator_id[0]) rep.status = EINVAL;
             else { C.ack_pending = 1; snprintf(C.ack_operator, sizeof(C.ack_operator), "%s", msg.ack.operator_id); }
@@ -417,6 +417,7 @@ int main(int argc, char **argv)
 
     struct sched_param sp = { .sched_priority = C.prio };
     int pr = pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
+    td_identity_init("controller");
     td_log("controller", "start", "period_ms=%" PRIu64 " policy=SCHED_FIFO priority=%d setsched=%d", C.period_ns / MS, C.prio, pr);
 
     struct timespec next;

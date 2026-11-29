@@ -2,8 +2,12 @@
  * TrueDraw rule-engine process. Loads the drug library, evaluates submitted orders with the
  * deterministic engine (core/td_rules.c), tells the INTERLOCK directly about every PASS (so
  * the controller is never the messenger for approval), and queues evaluated orders for the
- * controller. Submission is unprivileged: any process may submit; nothing passes unless the
- * rules pass. Only the controller may pop the queue.
+ * controller. Each message is accepted only from its intended sender (td_sender_is: the kernel-
+ * attested security type when a policy is loaded):
+ *   SUBMIT_ORDER (signed order)  - operator tool only (tdctl)
+ *   SUBMIT_DRAFT (unsigned draft) - AI gateway only; stored as AWAITING_PHARMACIST, never
+ *                                  evaluated, queued or sent to the interlock
+ *   NEXT_ORDER                   - controller only
  */
 #include <errno.h>
 #include <inttypes.h>
@@ -25,6 +29,7 @@ typedef union {
     struct _pulse         pulse;
     td_hdr_t              hdr;
     td_submit_order_req_t submit;
+    td_submit_draft_req_t draft;
     uint8_t               raw[1024];
 } rx_buf_t;
 
@@ -34,6 +39,9 @@ static td_druglib_t LIB;
 static entry_t Q[QLEN];
 static int qhead, qcount;
 static int ilk = -1;
+#define NDRAFTS 8
+static td_order_t DRAFTS[NDRAFTS];
+static uint32_t n_drafts;
 static uint32_t seq;
 
 static int notify_interlock(const td_order_t *o, const td_rule_result_t *r)
@@ -84,6 +92,7 @@ int main(int argc, char **argv)
     free(text);
     name_attach_t *att = name_attach(NULL, TD_RULES_NAME, 0);
     if (!att) { perror("rules: name_attach"); return EXIT_FAILURE; }
+    td_identity_init("rules");
     td_log("rules", "start", "library=%s version=%s products=%d sources=%d", libpath, LIB.version, LIB.n_products, LIB.n_sources);
 
     for (;;) {
@@ -97,6 +106,7 @@ int main(int argc, char **argv)
 
         switch (msg.hdr.type) {
         case TD_MSG_SUBMIT_ORDER: {
+            if (!td_sender_is(&info, "tdctl")) { char who[160]; MsgError(rcvid, EPERM); td_log("rules", "identity_reject", "msg=submit_order pid=%d sender=\"%s\" allowed=\"tdctl\"", info.pid, td_sender_desc(&info, who, sizeof(who))); break; }
             td_order_t o = msg.submit.order;
             /* force NUL termination of every string field received over IPC */
             o.order_id[TD_ID_LEN - 1] = o.patient_ref[TD_ID_LEN - 1] = o.product_id[TD_ID_LEN - 1] = 0;
@@ -121,8 +131,29 @@ int main(int argc, char **argv)
                        rep.result.findings[i].ref, rep.result.findings[i].msg);
             break;
         }
+        case TD_MSG_SUBMIT_DRAFT: {
+            char who[160];
+            if (!td_sender_is(&info, "gateway")) { MsgError(rcvid, EPERM); td_log("rules", "identity_reject", "msg=submit_draft pid=%d sender=\"%s\" allowed=\"gateway\"", info.pid, td_sender_desc(&info, who, sizeof(who))); break; }
+            td_order_t d = msg.draft.draft;
+            d.order_id[TD_ID_LEN - 1] = d.patient_ref[TD_ID_LEN - 1] = d.product_id[TD_ID_LEN - 1] = 0;
+            d.diluent_id[TD_ID_LEN - 1] = d.approved_by[TD_ID_LEN - 1] = 0;
+            td_submit_draft_rep_t rep;
+            td_reply_prep(&rep, sizeof(rep), &msg.hdr);
+            if (d.approved_by[0]) {
+                rep.status = EPERM;
+                td_log("rules", "draft_rejected", "draft_order=%s reason=\"a draft cannot carry a pharmacist approval\" approved_by_claimed=%s sender=\"%s\"",
+                       d.order_id, d.approved_by, td_sender_desc(&info, who, sizeof(who)));
+            } else {
+                DRAFTS[n_drafts % NDRAFTS] = d;
+                rep.draft_no = ++n_drafts;
+                td_log("rules", "draft_received", "draft_no=%u draft_order=%s product=%s route=%s diluent=%s dose_mg=%d status=AWAITING_PHARMACIST evaluated=0 queued=0 sender=\"%s\"",
+                       rep.draft_no, d.order_id, d.product_id, td_route_str(d.route), d.diluent_id, d.dose_mg, td_sender_desc(&info, who, sizeof(who)));
+            }
+            MsgReply(rcvid, EOK, &rep, sizeof(rep));
+            break;
+        }
         case TD_MSG_NEXT_ORDER: {
-            if (!td_sender_is(info.pid, "controller")) { MsgError(rcvid, EPERM); td_log("rules", "identity_reject", "msg=next_order pid=%d", info.pid); break; }
+            if (!td_sender_is(&info, "controller")) { char who[160]; MsgError(rcvid, EPERM); td_log("rules", "identity_reject", "msg=next_order pid=%d sender=\"%s\"", info.pid, td_sender_desc(&info, who, sizeof(who))); break; }
             td_next_order_rep_t rep;
             td_reply_prep(&rep, sizeof(rep), &msg.hdr);
             if (qcount > 0) {

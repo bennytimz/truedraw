@@ -44,8 +44,10 @@ typedef enum {
     TD_MSG_PLANT_RESET= TD_MSG_BASE + 0x09, /* test -> plant: empty syringe, arm home        */
     TD_MSG_SET_PLUNGER_FAULT = TD_MSG_BASE + 0x0A, /* test -> plant: stuck plunger on/off    */
     /* rule engine */
-    TD_MSG_SUBMIT_ORDER = TD_MSG_BASE + 0x20, /* order tool -> rules                         */
+    TD_MSG_SUBMIT_ORDER = TD_MSG_BASE + 0x20, /* operator tool (tdctl) only -> rules: signed order */
     TD_MSG_NEXT_ORDER   = TD_MSG_BASE + 0x21, /* controller -> rules: pop next evaluated order */
+    TD_MSG_SUBMIT_DRAFT = TD_MSG_BASE + 0x22, /* AI gateway only -> rules: UNSIGNED draft; stored for
+                                                 pharmacist review, never evaluated or queued   */
     /* interlock */
     TD_MSG_RULE_RESULT  = TD_MSG_BASE + 0x30, /* rules -> interlock (only the rules process)  */
     TD_MSG_ARM_REQUEST  = TD_MSG_BASE + 0x31, /* controller -> interlock                     */
@@ -140,6 +142,9 @@ typedef struct { td_hdr_t hdr; uint32_t stuck; uint32_t reserved2; } td_set_plun
 /* ---------------- rule engine ---------------- */
 typedef struct { td_hdr_t hdr; td_order_t order; } td_submit_order_req_t;
 typedef struct { td_hdr_t hdr; int32_t status; uint32_t reserved2; td_rule_result_t result; } td_submit_order_rep_t;
+/* A draft must have an empty approved_by: the gateway cannot sign. status EOK => stored as draft_no. */
+typedef struct { td_hdr_t hdr; td_order_t draft; } td_submit_draft_req_t;
+typedef struct { td_hdr_t hdr; int32_t status; uint32_t draft_no; } td_submit_draft_rep_t;
 typedef struct {
     td_hdr_t hdr;
     int32_t  status;

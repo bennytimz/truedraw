@@ -59,3 +59,37 @@ Append-only. One entry per gate: files changed, commands run, target used, test 
   - Loop timing has not been measured (only an overrun count of 0 in 908 ticks, KVM).
   - Clinical record `UNREVIEWED`.
   - Re-submitting an identical order yields the same order hash. Order IDs must be unique (not yet enforced).
+
+## 2026-11-29 — KVM persistence verified across WSL restart
+
+- Founder applied `scripts/host/setup-wsl-kvm.sh` and restarted WSL. After restart (`uptime` 1 min): `/etc/wsl.conf` `[boot] command` present; `lsmod` shows `kvm_intel`; `/dev/kvm` is `crw-rw---- root kvm`; user `oluwa` is in group `kvm` (gid 993). No manual `modprobe` needed any more.
+
+## 2026-11-29 — Phase E (part 1) — real QNX security policy; type-based identity; F4 passes on the enforcing image ✅
+
+- **Why first:** the founder flagged the exefile-name identity check as the project's biggest weakness. F4 is not proven until a loaded policy denies the gateway.
+- **Files:** `qnx/image/build-image.sh` (plain/open/secure), `qnx/image/run-qemu.sh` (`TD_VM=`), `qnx/image/secpol/{truedraw.pol,system.pol,generated-open.pol}`, `qnx/lib/td_server.{h,c}` (identity), `qnx/gateway/gateway.c`, `qnx/rules/rules.c` (per-message senders, `SUBMIT_DRAFT`), `shared/ipc/td_ipc.{h,c}`, `qnx/tools/td_start.sh` (`on -T` launch, `test` subcommand, `ls`-based device wait), `qnx/{plant,interlock,controller,drivers/arm}/*.c` (identity call sites), `tests/target/test_phase_e.c`, `tests/target/test_phase_d.c` (tdctl runs as `tdctl_t`), `data/orders/draft_ai_ceftriaxone.txt`, `Makefile` (`-lsecpol`, gateway, phase E), `docs/architecture/ipc-contracts.md`, `docs/evidence/qnx-feature-matrix.md`.
+- **Method (QNX 8.0 docs installed with the SDP, `com.qnx.doc.security.system`):**
+  1. Built a `--secpol=open` image and ran every TrueDraw process with its own type (`on -T`).
+  2. Harvested the policy `secpolgenerate` recorded.
+  3. Kept the stock-service rules (`system.pol`, filtered by script) and wrote the TrueDraw rules by hand (`truedraw.pol`, least privilege, commented).
+  4. Checked with `secpolcompile`, built with `mkqnximage --secpol=secure --policy=…`.
+- **secpolgenerate must not be trusted blindly:** on the open image it recorded the compromised gateway's attack (`channel_connect` to arm, plant, interlock and controller; `settypeid:controller_t`) as "needed" rules. None are granted.
+- **Results (QNX 8.0.0, QEMU 8.2.2 KVM, 2 vCPU, 1 GB):**
+  - **Secure image:** `RESULT phase_c 18/0`, `phase_d 23/0`, `phase_e 12/0`, then 3 more clean restarts with identical results (`runs/2026-11-29_phase_e_f4_secure.txt`).
+  - **F4 setup:** the gateway runs as **uid 0** with type `gateway_t`.
+  - **F4 denials:** A1/A2 `open(/dev/arm)`, A3–A5 plant/interlock/controller channels, A6 `/dev/scale` and A7 `secpol_set_type_id(controller_t)` all fail with **EPERM**.
+  - **Refused by the rules service** (kernel-attested type check): A8 forged signed order and A9 "signed" draft.
+  - **Allowed and unchanged:** C1 unsigned draft accepted (`draft_received … status=AWAITING_PHARMACIST evaluated=0 queued=0`); `/dev/arm` received/forwarded and plant motion counters unchanged.
+  - **Kernel-level, not driver-level:** `arm.log` has no line for the gateway process.
+  - **Root shell:** a root ssh shell (uid 0, `user_root_t`) gets `cat: /dev/arm: Operation not permitted`.
+  - **Drivers:** both log `secpol_perms_set=1` (policy `mount_point` rules applied).
+  - **Open image (contrast):** F4 fails 9 of 12, as it should; the gateway even switches itself to `controller_t` (`runs/2026-11-29_phase_e_f4_open_contrast.txt`).
+  - **Plain image (baseline):** the gateway opens `/dev/arm` and every channel; only the driver permit check and the spoofable exefile identity stop it (`runs/2026-11-29_phase_e_f4_baseline_nopolicy.txt`, F4 marked NOT EVALUATED).
+- **Found and fixed:** on the secure image `secpol_get_type_name()` returned NULL for every type ID, while `secpol_get_type_id()` worked. The first secure run therefore failed closed: the interlock rejected 893 controller heartbeats and nothing moved. Identity now compares IDs (name→ID), never names.
+- **Unverified / limits:**
+  - `system.pol` covers only the stock services exercised (boot, ssh/scp); serial-console `console_t` is minimal.
+  - All TrueDraw services still run as uid 0. Types restrict them; per-service uids are not yet set.
+  - `tdctl_t` can connect to `/dev/arm`, for status and the forge-move test tool. Motion still needs an interlock permit.
+  - Binaries are deployed by scp, not baked into the image.
+  - One `tdctl status` during the failed first secure run showed `overruns=20` over 4454 ticks. That run had the identity bug, and loop timing has not been measured (Phase H).
+  - F5–F8 still to do.

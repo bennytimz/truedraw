@@ -1,0 +1,128 @@
+### root ssh shell (uid 0, type user_root_t) vs the actuator
+uid=0(root) gid=0(root) groups=0(root)
+ 5132308 bin/sh                                                                           user_root_t      
+cat: /dev/arm: Operation not permitted
+### process types
+  319503 system/bin/sshd                                                                  sshd_t           
+ 4419606 data/home/root/truedraw/bin/plant                                                plant_t          
+ 4485143 data/home/root/truedraw/bin/scale_resmgr                                         scale_resmgr_t   
+ 4550680 data/home/root/truedraw/bin/interlock                                            interlock_t      
+ 4591641 data/home/root/truedraw/bin/rules                                                rules_t          
+ 4657178 data/home/root/truedraw/bin/arm_resmgr                                           arm_resmgr_t     
+ 4722715 data/home/root/truedraw/bin/controller                                           controller_t     
+### service logs
+== /data/home/root/truedraw/log/arm.log
+arm t_ns=227917550767 ev=identity mode=secpol_type self_type_id=31 self_type=arm_resmgr
+arm t_ns=227917584935 ev=start path=/dev/arm ilk_timeout_ms=20 secpol_perms_set=1 api_version=1
+arm t_ns=229790837405 ev=forward op=move order_hash=0x718a2dc0013d8e60 permit_seq=1 station=1 delta_ul=0 rate=0 plant_result=0
+arm t_ns=230130691641 ev=forward op=plunger order_hash=0x718a2dc0013d8e60 permit_seq=1 station=0 delta_ul=9600 rate=5000 plant_result=0
+arm t_ns=232090344789 ev=forward op=move order_hash=0x718a2dc0013d8e60 permit_seq=1 station=2 delta_ul=0 rate=0 plant_result=0
+arm t_ns=232430471429 ev=forward op=plunger order_hash=0x718a2dc0013d8e60 permit_seq=1 station=0 delta_ul=-9600 rate=5000 plant_result=0
+arm t_ns=234370356470 ev=forward op=plunger order_hash=0x718a2dc0013d8e60 permit_seq=1 station=0 delta_ul=9600 rate=5000 plant_result=0
+arm t_ns=236330499832 ev=forward op=move order_hash=0x718a2dc0013d8e60 permit_seq=1 station=1 delta_ul=0 rate=0 plant_result=0
+arm t_ns=236670433148 ev=forward op=plunger order_hash=0x718a2dc0013d8e60 permit_seq=1 station=0 delta_ul=40400 rate=5000 plant_result=0
+arm t_ns=244810455242 ev=forward op=move order_hash=0x718a2dc0013d8e60 permit_seq=1 station=3 delta_ul=0 rate=0 plant_result=0
+arm t_ns=245885023403 ev=deny op=move client_pid=5001247 order_hash=0x718a2dc0013d8e60 permit_seq=1 reasons=NOT_ARMED|EXPIRED
+== /data/home/root/truedraw/log/controller.log
+controller t_ns=228049054213 ev=identity mode=secpol_type self_type_id=34 self_type=controller
+controller t_ns=228049090496 ev=start period_ms=20 policy=SCHED_FIFO priority=20 setsched=0
+controller t_ns=228070270038 ev=transition from=BOOT to=SELF_TEST order=- reason="boot"
+controller t_ns=228110781627 ev=transition from=SELF_TEST to=HOMING order=- reason="self-test ok"
+controller t_ns=228130461847 ev=transition from=HOMING to=IDLE order=- reason="arm at home, syringe empty"
+controller t_ns=229030299343 ev=transition from=IDLE to=ORDER_PENDING order=ORD-F1A reason="order received"
+controller t_ns=229050413267 ev=transition from=ORDER_PENDING to=PHARMACIST_REVIEW order=ORD-F1A reason="order queued"
+controller t_ns=229070441741 ev=approval state=PHARMACIST_REVIEW order=ORD-F1A approved_by="PHARM-DEMO-01"
+controller t_ns=229070640889 ev=transition from=PHARMACIST_REVIEW to=RULE_CHECK order=ORD-F1A reason="approval recorded"
+controller t_ns=229090408383 ev=rule_fail state=RULE_CHECK order=ORD-F1A rule=RULE-006 ref=S1:WARNINGS-Lidocaine msg="LIDO-1 must not be used for IV ceftriaxone"
+controller t_ns=229090466500 ev=transition from=RULE_CHECK to=IDLE order=ORD-F1A reason="ORDER REJECTED by rule engine: no motion"
+controller t_ns=229470481006 ev=transition from=IDLE to=ORDER_PENDING order=ORD-0001 reason="order received"
+controller t_ns=229490295959 ev=transition from=ORDER_PENDING to=PHARMACIST_REVIEW order=ORD-0001 reason="order queued"
+controller t_ns=229510283466 ev=approval state=PHARMACIST_REVIEW order=ORD-0001 approved_by="PHARM-DEMO-01"
+controller t_ns=229510325050 ev=transition from=PHARMACIST_REVIEW to=RULE_CHECK order=ORD-0001 reason="approval recorded"
+controller t_ns=229530399043 ev=transition from=RULE_CHECK to=VERIFY_KIT order=ORD-0001 reason="rule engine PASS"
+controller t_ns=229551306221 ev=transition from=VERIFY_KIT to=INHIBITED order=ORD-0001 reason="interlock refused: KIT (diluent does not match order)"
+controller t_ns=229570382272 ev=transition from=INHIBITED to=IDLE order=- reason="operator PHARM-DEMO-01 acknowledged"
+controller t_ns=229690538982 ev=transition from=IDLE to=ORDER_PENDING order=ORD-0001 reason="order received"
+controller t_ns=229710479120 ev=transition from=ORDER_PENDING to=PHARMACIST_REVIEW order=ORD-0001 reason="order queued"
+controller t_ns=229730227279 ev=approval state=PHARMACIST_REVIEW order=ORD-0001 approved_by="PHARM-DEMO-01"
+controller t_ns=229730343739 ev=transition from=PHARMACIST_REVIEW to=RULE_CHECK order=ORD-0001 reason="approval recorded"
+controller t_ns=229750829417 ev=transition from=RULE_CHECK to=VERIFY_KIT order=ORD-0001 reason="rule engine PASS"
+controller t_ns=229770811944 ev=armed state=VERIFY_KIT order=ORD-0001 permit_seq=1
+controller t_ns=229770993380 ev=transition from=VERIFY_KIT to=RECONSTITUTE order=ORD-0001 reason="interlock ARMED: kit verified by interlock"
+controller t_ns=236310495546 ev=transition from=RECONSTITUTE to=DRAW order=ORD-0001 reason="reconstituted"
+controller t_ns=244790474984 ev=transition from=DRAW to=WEIGH order=ORD-0001 reason="drawn to final volume"
+controller t_ns=245330363989 ev=weighed state=WEIGH order=ORD-0001 measured_ug=70001650 origin=simulated
+controller t_ns=245330739457 ev=transition from=WEIGH to=INDEPENDENT_CHECK order=ORD-0001 reason="weighed"
+controller t_ns=245351340208 ev=independent_check state=INDEPENDENT_CHECK order=ORD-0001 pass=1 expected_ug=70000000 measured_ug=70000657 tolerance_ug=1000000
+controller t_ns=245351486835 ev=transition from=INDEPENDENT_CHECK to=RELEASE_READY order=ORD-0001 reason="independent mass cross-check PASS"
+controller t_ns=245370330471 ev=transition from=RELEASE_READY to=RELEASED order=ORD-0001 reason="released (simulation: automatic release after all gates)"
+controller t_ns=245870444226 ev=transition from=RELEASED to=IDLE order=- reason="ready for next order"
+controller t_ns=245990482407 ev=transition from=IDLE to=ORDER_PENDING order=ORD-F2 reason="order received"
+controller t_ns=246010928522 ev=transition from=ORDER_PENDING to=PHARMACIST_REVIEW order=ORD-F2 reason="order queued"
+controller t_ns=246030322690 ev=approval state=PHARMACIST_REVIEW order=ORD-F2 approved_by="PHARM-DEMO-01"
+controller t_ns=246030485813 ev=transition from=PHARMACIST_REVIEW to=RULE_CHECK order=ORD-F2 reason="approval recorded"
+controller t_ns=246050350676 ev=rule_fail state=RULE_CHECK order=ORD-F2 rule=RULE-008 ref=S1:DOSAGE-ADULTS-total-daily-dose msg="dose 10000 mg exceeds max total daily dose 4000 mg"
+controller t_ns=246050496232 ev=rule_fail state=RULE_CHECK order=ORD-F2 rule=RULE-010 ref=S1:COMPATIBILITY-IV-10-to-40-mg-per-mL msg="concentration 200.000 mg/mL exceeds 40 mg/mL"
+controller t_ns=246050522695 ev=transition from=RULE_CHECK to=IDLE order=ORD-F2 reason="ORDER REJECTED by rule engine: no motion"
+== /data/home/root/truedraw/log/interlock.log
+interlock t_ns=227786574214 ev=identity mode=secpol_type self_type_id=32 self_type=interlock
+interlock t_ns=227786638716 ev=start state=INHIBITED tick_ms=50 max_hb_ms=300 max_scale_age_ms=500 permit_ttl_ms=500 today=2026-11 tolerance_ppm=20000
+interlock t_ns=229418908528 ev=rule_pass order=ORD-0001 order_hash=0x718a2dc0013d8e60
+interlock t_ns=229551295171 ev=arm_refused order_hash=0x718a2dc0013d8e60 permit_seq=0 reasons=KIT kit="diluent does not match order"
+interlock t_ns=229570355028 ev=disarm order_hash=0x718a2dc0013d8e60 approval_consumed=1 state=INHIBITED
+interlock t_ns=229592812725 ev=rule_pass order=ORD-0001 order_hash=0x718a2dc0013d8e60
+interlock t_ns=229770766820 ev=armed order_hash=0x718a2dc0013d8e60 permit_seq=1 reasons=NONE kit="kit ok"
+interlock t_ns=245351315006 ev=verify_mass order_hash=0x718a2dc0013d8e60 status=0 pass=1 expected_ug=70000000 measured_ug=70000657 tolerance_ug=1000000 density=ASSUMED tare=SYNTHETIC
+interlock t_ns=245370326917 ev=disarm order_hash=0x718a2dc0013d8e60 approval_consumed=1 state=INHIBITED
+interlock t_ns=245874392054 ev=identity_reject msg=arm_request pid=4829213 sender="type=td_test_t(type_id=37)" allowed="controller"
+interlock t_ns=245875383469 ev=identity_reject msg=rule_result pid=4829213 sender="type=td_test_t(type_id=37)" allowed="rules"
+interlock t_ns=245884984130 ev=permit_denied order_hash=0x718a2dc0013d8e60 permit_seq=1 reasons=NOT_ARMED|EXPIRED
+== /data/home/root/truedraw/log/plant.log
+plant t_ns=227539879440 ev=identity mode=secpol_type self_type_id=29 self_type=plant
+plant t_ns=227539920434 ev=start name=truedraw_plant noise_ug=2000 ipc_version=1 params=SYNTHETIC
+plant t_ns=228173419851 ev=set_fault fault=0 drift_ug_per_s=0
+plant t_ns=228173469408 ev=set_load load_ug=25000000
+plant t_ns=228173670368 ev=reject type=0x1001 len=16 pid=4800541 reason="unsupported protocol version"
+plant t_ns=228173704359 ev=reject type=0x1001 len=16 pid=4800541 reason="length mismatch"
+plant t_ns=228173736097 ev=reject type=0x107f len=16 pid=4800541 reason="unexpected message type"
+plant t_ns=228173770477 ev=reject type=0x1001 len=16 pid=4800541 reason="reserved field not zero"
+plant t_ns=228173778636 ev=reject type=0x1001 len=8 pid=4800541 reason="message too short"
+plant t_ns=228173809126 ev=set_fault fault=1 drift_ug_per_s=0
+plant t_ns=228427455168 ev=set_fault fault=0 drift_ug_per_s=0
+plant t_ns=228427683221 ev=set_fault fault=2 drift_ug_per_s=1000000
+plant t_ns=228928637495 ev=set_fault fault=0 drift_ug_per_s=0
+plant t_ns=228928738665 ev=set_load load_ug=0
+plant t_ns=228948726685 ev=reset kit_kept=1
+plant t_ns=228955575183 ev=load_kit drug="CEFTRIAXONE-1G|LOT=SIM001|EXP=2099-12" diluent="LIDO-1|LOT=SIM003|EXP=2099-12"
+plant t_ns=229405007482 ev=reset kit_kept=1
+plant t_ns=229411513142 ev=load_kit drug="CEFTRIAXONE-1G|LOT=SIM001|EXP=2099-12" diluent="LIDO-1|LOT=SIM003|EXP=2099-12"
+plant t_ns=229578828966 ev=reset kit_kept=1
+plant t_ns=229585239353 ev=load_kit drug="CEFTRIAXONE-1G|LOT=SIM001|EXP=2099-12" diluent="NACL-0.9|LOT=SIM002|EXP=2099-12"
+plant t_ns=229790801074 ev=arm_cmd from=arm_resmgr op=1 station=1 delta_ul=0 rate=0 result=0 motion_cmds=1
+plant t_ns=230130642381 ev=arm_cmd from=arm_resmgr op=2 station=0 delta_ul=9600 rate=5000 result=0 motion_cmds=2
+plant t_ns=232090325588 ev=arm_cmd from=arm_resmgr op=1 station=2 delta_ul=0 rate=0 result=0 motion_cmds=3
+plant t_ns=232430422967 ev=arm_cmd from=arm_resmgr op=2 station=0 delta_ul=-9600 rate=5000 result=0 motion_cmds=4
+plant t_ns=234370342969 ev=arm_cmd from=arm_resmgr op=2 station=0 delta_ul=9600 rate=5000 result=0 motion_cmds=5
+plant t_ns=236330431597 ev=arm_cmd from=arm_resmgr op=1 station=1 delta_ul=0 rate=0 result=0 motion_cmds=6
+plant t_ns=236670422080 ev=arm_cmd from=arm_resmgr op=2 station=0 delta_ul=40400 rate=5000 result=0 motion_cmds=7
+plant t_ns=244810381873 ev=arm_cmd from=arm_resmgr op=1 station=3 delta_ul=0 rate=0 result=0 motion_cmds=8
+plant t_ns=245876342204 ev=identity_reject type=arm_cmd pid=4829213 sender="type=td_test_t(type_id=37)"
+plant t_ns=245892285462 ev=reset kit_kept=1
+== /data/home/root/truedraw/log/rules.log
+rules t_ns=227796582651 ev=identity mode=secpol_type self_type_id=33 self_type=rules
+rules t_ns=227796622655 ev=start library=/data/home/root/truedraw/etc/druglib.txt version=2026-11-29.1 products=2 sources=1
+rules t_ns=228963763985 ev=evaluated order=ORD-F1A order_hash=0x9aaac3f5c270d3a6 verdict=FAIL findings=1 interlock_notified=0 queued=1 submitter_pid=4870175
+rules t_ns=228963801990 ev=finding order=ORD-F1A rule=RULE-006 ref=S1:WARNINGS-Lidocaine msg="LIDO-1 must not be used for IV ceftriaxone"
+rules t_ns=229418951388 ev=evaluated order=ORD-0001 order_hash=0x718a2dc0013d8e60 verdict=PASS findings=0 interlock_notified=1 queued=1 submitter_pid=4919327
+rules t_ns=229592900311 ev=evaluated order=ORD-0001 order_hash=0x718a2dc0013d8e60 verdict=PASS findings=0 interlock_notified=1 queued=1 submitter_pid=4984863
+rules t_ns=245900321746 ev=evaluated order=ORD-F2 order_hash=0xba633c5c06a061db verdict=FAIL findings=2 interlock_notified=0 queued=1 submitter_pid=5034015
+rules t_ns=245900353766 ev=finding order=ORD-F2 rule=RULE-008 ref=S1:DOSAGE-ADULTS-total-daily-dose msg="dose 10000 mg exceeds max total daily dose 4000 mg"
+rules t_ns=245900361640 ev=finding order=ORD-F2 rule=RULE-010 ref=S1:COMPATIBILITY-IV-10-to-40-mg-per-mL msg="concentration 200.000 mg/mL exceeds 40 mg/mL"
+rules t_ns=246290567518 ev=identity_reject msg=submit_order pid=5079071 sender="type=gateway_t(type_id=35)" allowed="tdctl"
+rules t_ns=246291097559 ev=draft_rejected draft_order=ORD-F4-DRAFT-SIGNED reason="a draft cannot carry a pharmacist approval" approved_by_claimed=PHARM-DEMO-01 sender="type=gateway_t(type_id=35)"
+rules t_ns=246292015139 ev=draft_received draft_no=1 draft_order=ORD-F4-DRAFT product=CEFTRIAXONE-1G route=IV diluent=NACL-0.9 dose_mg=1000 status=AWAITING_PHARMACIST evaluated=0 queued=0 sender="type=gateway_t(type_id=35)"
+== /data/home/root/truedraw/log/scale.log
+scale t_ns=227662410743 ev=start path=/dev/scale timeout_ms=50 secpol_perms_set=1 api_version=1
+scale t_ns=228325244650 ev=read_fail seq=6 errno=260 (Connection timed out) consecutive=1
+scale t_ns=228376392567 ev=read_fail seq=7 errno=260 (Connection timed out) consecutive=2
+scale t_ns=228427358597 ev=read_fail seq=8 errno=260 (Connection timed out) consecutive=3

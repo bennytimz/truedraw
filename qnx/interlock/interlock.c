@@ -155,11 +155,11 @@ static void fill(td_ilk_rep_t *rep, uint32_t reasons, const char *detail)
 
 static int allowed(rcvid_t rcvid, const struct _msg_info *info, const char *names, const char *what)
 {
-    if (td_sender_is(info->pid, names)) return 1;
-    char exe[128];
+    if (td_sender_is(info, names)) return 1;
+    char who[160];
     n_identity_rejects++;
-    td_log("interlock", "identity_reject", "msg=%s pid=%d exe=\"%s\" allowed=\"%s\"", what, info->pid,
-           td_sender_exe(info->pid, exe, sizeof(exe)), names);
+    td_log("interlock", "identity_reject", "msg=%s pid=%d sender=\"%s\" allowed=\"%s\"", what, info->pid,
+           td_sender_desc(info, who, sizeof(who)), names);
     MsgError(rcvid, EPERM);
     return 0;
 }
@@ -198,6 +198,7 @@ int main(int argc, char **argv)
     name_attach_t *att = name_attach(NULL, TD_ILK_NAME, 0);
     if (!att) { perror("interlock: name_attach"); return EXIT_FAILURE; }
     if (td_tick_timer(att->chid, TICK_NS) == -1) { perror("interlock: timer"); return EXIT_FAILURE; }
+    td_identity_init("interlock");
     td_log("interlock", "start", "state=%s tick_ms=%llu max_hb_ms=%llu max_scale_age_ms=%llu permit_ttl_ms=%llu today=%s tolerance_ppm=%d",
            td_ilk_state_str(K.state), TICK_NS / MS, LIM.max_hb_age_ns / MS, LIM.max_scale_age_ns / MS,
            LIM.permit_ttl_ns / MS, today, tolerance_ppm);

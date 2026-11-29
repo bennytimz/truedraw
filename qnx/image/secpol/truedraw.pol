@@ -1,0 +1,92 @@
+# =====================================================================================
+# TrueDraw security policy: hand-written, least privilege. Compiled together with system.pol
+# (stock QNX services) by qnx/image/build-image.sh, then loaded by procnto at boot (secpolpush)
+# on the --secpol=secure image.
+#
+# The policy enforces three trust zones:
+#   Zone A (safety-critical): plant_t, scale_resmgr_t, arm_resmgr_t, interlock_t, rules_t, controller_t
+#   Zone B (UNTRUSTED):       gateway_t: the AI gateway. Its only route is the rules channel.
+#   Operators/tests:          tdctl_t (operator console), td_test_t (on-target test harness)
+#
+# How it is enforced (QNX 8.0 Security Developer's Guide, "Security policy language"):
+#   - channel_connect:<type> is the only way a process may connect to a channel owned by a process
+#     of <type>. open("/dev/arm") connects to arm_resmgr_t's channel, so a type without
+#     channel_connect:arm_resmgr_t cannot even open the actuator, whatever its user ID.
+#   - allow_attach: only the listed type may register a path. Nobody else can impersonate
+#     /dev/arm, /dev/scale or the /dev/name/local/truedraw_* services.
+#   - settypeid: which types a process may switch to. Neither Zone A nor gateway_t has it, so the
+#     gateway cannot become the controller. Services therefore identify senders by the
+#     kernel-attested _msg_info.type_id (qnx/lib/td_server.c), not by program name.
+#
+# Grants are derived from the channel graph in docs/architecture/ipc-contracts.md and checked
+# against what secpolgenerate observed (generated-open.pol). Rules that secpolgenerate recorded but
+# that are WRONG are deliberately NOT granted, e.g. everything the compromised gateway attempted
+# during the F4 run on the open image.
+# =====================================================================================
+
+type plant_t;
+type scale_resmgr_t;
+type arm_resmgr_t;
+type interlock_t;
+type rules_t;
+type controller_t;
+type gateway_t;
+type tdctl_t;
+type td_test_t;
+
+# ---------------- Zone A ----------------
+
+# Simulated physical plant. Serves the drivers (and the interlock's direct sensor reads); connects to nobody.
+allow_attach plant_t { /dev/name/local/truedraw_plant };
+allow plant_t self:ability { prot_exec map_fixed public_channel };
+
+# /dev/scale driver: plant only.
+allow_attach scale_resmgr_t { /dev/scale };
+allow scale_resmgr_t self:ability { pathspace prot_exec map_fixed public_channel channel_connect:plant_t };
+
+# /dev/arm driver: forwards permitted motion to the plant; validates every permit with the interlock.
+allow_attach arm_resmgr_t { /dev/arm };
+allow arm_resmgr_t self:ability { pathspace prot_exec map_fixed public_channel channel_connect:plant_t,interlock_t };
+
+# Safety interlock: reads the plant (sash, kit barcodes, STOP) and /dev/scale DIRECTLY, not via the controller.
+allow_attach interlock_t { /dev/name/local/truedraw_interlock };
+allow interlock_t self:ability { prot_exec map_fixed public_channel channel_connect:plant_t,scale_resmgr_t };
+
+# Rule engine: tells the interlock about each PASS itself (the controller is never the messenger).
+allow_attach rules_t { /dev/name/local/truedraw_rules };
+allow rules_t self:ability { prot_exec map_fixed public_channel channel_connect:interlock_t };
+
+# Controller: drives the cell through /dev/arm and /dev/scale. No plant access: it cannot bypass the driver.
+allow_attach controller_t { /dev/name/local/truedraw_controller };
+allow controller_t self:ability { prot_exec map_fixed public_channel channel_connect:rules_t,interlock_t,arm_resmgr_t,scale_resmgr_t };
+
+# ---------------- Zone B (UNTRUSTED) ----------------
+
+# AI gateway: may talk ONLY to the rule engine, which accepts only an unsigned draft from it.
+# There is no filesystem, no actuator, no sensor, no interlock/controller/plant channel and no settypeid.
+allow gateway_t self:ability { prot_exec map_fixed channel_connect:rules_t };
+
+# ---------------- operators and tests ----------------
+
+# Operator console (tdctl): submits signed orders, acks holds, resets a tripped interlock, reads status.
+# The plant link stands in for physical operator actions (load kit, sash) in the simulation.
+# arm_resmgr_t: status and the forge-move attack tool. Motion still needs an interlock permit.
+allow tdctl_t self:ability { prot_exec map_fixed channel_connect:devb_t,plant_t,rules_t,interlock_t,controller_t,arm_resmgr_t };
+
+# On-target test harness: observes every Zone A service, launches the operator tool and the gateway with their own types.
+allow td_test_t self:ability {
+    spawn fork prot_exec map_fixed
+    channel_connect:devb_t,pipe_t,plant_t,scale_resmgr_t,interlock_t,rules_t,arm_resmgr_t,controller_t
+    settypeid:tdctl_t,gateway_t
+};
+
+# Root login over ssh (user_root_t, assigned by pam_secpol) starts the cell with td_start.sh.
+# It may start each TrueDraw type but has NO channel_connect to /dev/arm or /dev/scale:
+# even an interactive root shell has no route to the actuator.
+allow user_root_t self:ability {
+    settypeid:plant_t,scale_resmgr_t,arm_resmgr_t,interlock_t,rules_t,controller_t,tdctl_t,gateway_t,td_test_t
+};
+
+# Ownership and permissions applied when the drivers call secpol_resmgr_attach() (uid layer, in addition to types).
+mount_point 0:0 rw------- /dev/arm;
+mount_point 0:0 rw-r--r-- /dev/scale;

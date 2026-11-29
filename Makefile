@@ -21,7 +21,8 @@ QB := build/qnx
 
 UNIT_TESTS := $(HB)/test_td_ipc $(HB)/test_rules $(HB)/test_sm $(HB)/test_interlock
 QNX_BINS   := $(QB)/plant $(QB)/scale_resmgr $(QB)/td_telemetry $(QB)/test_phase_c $(QB)/cpuprobe \
-              $(QB)/arm_resmgr $(QB)/interlock $(QB)/rules $(QB)/controller $(QB)/tdctl $(QB)/test_phase_d
+              $(QB)/arm_resmgr $(QB)/interlock $(QB)/rules $(QB)/controller $(QB)/tdctl $(QB)/test_phase_d \
+              $(QB)/gateway $(QB)/test_phase_e
 
 .PHONY: all test-host qnx deploy test-target clean
 all: test-host
@@ -37,29 +38,34 @@ test-host: $(UNIT_TESTS)
 qnx: $(QNX_BINS)
 
 $(QB)/plant: qnx/plant/plant.c $(SHARED) $(QNXLIB) $(HDRS) | $(QB)
-	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^)
+	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^) -lsecpol
 $(QB)/scale_resmgr: qnx/drivers/scale/scale_resmgr.c $(SHARED) $(QNXLIB) | $(QB)
 	$(QCC) $(QCFLAGS) $(INC) -o $@ $^ -lsecpol
 $(QB)/td_telemetry: qnx/tools/td_telemetry.c $(SHARED) $(QNXLIB) | $(QB)
-	$(QCC) $(QCFLAGS) $(INC) -o $@ $^
+	$(QCC) $(QCFLAGS) $(INC) -o $@ $^ -lsecpol
 $(QB)/cpuprobe: qnx/tools/cpuprobe.c | $(QB)
-	$(QCC) $(QCFLAGS) -o $@ $^
+	$(QCC) $(QCFLAGS) -o $@ $^ -lsecpol
 $(QB)/test_phase_c: tests/target/test_phase_c.c $(SHARED) $(QNXLIB) | $(QB)
-	$(QCC) $(QCFLAGS) $(INC) -o $@ $^
+	$(QCC) $(QCFLAGS) $(INC) -o $@ $^ -lsecpol
 # Phase D: link the portable core (rules, state machine, interlock logic) into the QNX processes
 QDEPS := $(SHARED) $(QNXLIB) $(CORE) $(HDRS)
 $(QB)/arm_resmgr: qnx/drivers/arm/arm_resmgr.c $(QDEPS) | $(QB)
 	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^) -lsecpol
 $(QB)/interlock: qnx/interlock/interlock.c $(QDEPS) | $(QB)
-	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^)
+	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^) -lsecpol
 $(QB)/rules: qnx/rules/rules.c $(QDEPS) | $(QB)
-	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^)
+	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^) -lsecpol
 $(QB)/controller: qnx/controller/controller.c $(QDEPS) | $(QB)
-	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^)
+	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^) -lsecpol
 $(QB)/tdctl: qnx/tools/tdctl.c $(QDEPS) | $(QB)
-	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^)
+	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^) -lsecpol
 $(QB)/test_phase_d: tests/target/test_phase_d.c $(QDEPS) | $(QB)
-	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^)
+	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^) -lsecpol
+# Phase E: untrusted AI gateway (Zone B) and safety/security tests
+$(QB)/gateway: qnx/gateway/gateway.c $(QDEPS) | $(QB)
+	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^) -lsecpol
+$(QB)/test_phase_e: tests/target/test_phase_e.c $(QDEPS) | $(QB)
+	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^) -lsecpol
 
 # ---------- target (QEMU via ssh on localhost:$(SSH_PORT)) ----------
 SSH_PORT ?= 2222
@@ -74,7 +80,7 @@ deploy: qnx
 	scp $(SSH_OPTS) -P $(SSH_PORT) data/orders/*.txt $(TGT):$(TDIR)/orders/
 
 test-target: deploy
-	ssh $(SSH_OPTS) -p $(SSH_PORT) $(TGT) 'TD_TODAY=$(shell date +%Y-%m) sh $(TDIR)/bin/td_start.sh restart && $(TDIR)/bin/test_phase_c && $(TDIR)/bin/test_phase_d'
+	ssh $(SSH_OPTS) -p $(SSH_PORT) $(TGT) 'TD_TODAY=$(shell date +%Y-%m) sh $(TDIR)/bin/td_start.sh restart && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_c && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_d && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_e'
 
 $(HB) $(QB):
 	mkdir -p $@

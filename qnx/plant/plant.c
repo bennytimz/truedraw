@@ -195,6 +195,7 @@ int main(int argc, char **argv)
 
     name_attach_t *att = name_attach(NULL, TD_PLANT_NAME, 0);
     if (att == NULL) { perror("plant: name_attach"); return EXIT_FAILURE; }
+    td_identity_init("plant");
     td_log("plant", "start", "name=%s noise_ug=%d ipc_version=%u params=SYNTHETIC", TD_PLANT_NAME, P.noise_ug, TD_IPC_VERSION);
 
     for (;;) {
@@ -235,10 +236,11 @@ int main(int argc, char **argv)
             td_log("plant", "set_fault", "fault=%u drift_ug_per_s=%d", P.scale_fault, P.drift_ug_per_s);
             break;
         case TD_MSG_ARM_CMD: {
-            int is_drv = td_sender_is(info.pid, "arm_resmgr");
-            int is_ilk = !is_drv && td_sender_is(info.pid, "interlock");
+            int is_drv = td_sender_is(&info, "arm_resmgr");
+            int is_ilk = !is_drv && td_sender_is(&info, "interlock");
             if (!is_drv && !is_ilk) {
-                td_log("plant", "identity_reject", "type=arm_cmd pid=%d", info.pid);
+                char who[160];
+                td_log("plant", "identity_reject", "type=arm_cmd pid=%d sender=\"%s\"", info.pid, td_sender_desc(&info, who, sizeof(who)));
                 MsgError(rcvid, EPERM);
                 break;
             }

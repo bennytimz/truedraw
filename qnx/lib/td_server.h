@@ -28,8 +28,27 @@ void td_reply_prep(void *rep, size_t rep_len, const td_hdr_t *req);
 
 /* Executable path of the sending process (from /proc/<pid>/exefile), or "" if unknown. */
 const char *td_sender_exe(pid_t pid, char *buf, size_t n);
-/* 1 if the sender's executable basename equals one of the comma-separated names. */
-int td_sender_is(pid_t pid, const char *names);
+
+/*
+ * Sender identity.
+ *   TD_ID_SECPOL : the security policy (compiled, or secpolgenerate's live one) resolves the TrueDraw
+ *                  types. The sender is
+ *                  identified ONLY by the kernel-supplied security type in _msg_info.type_id
+ *                  (name "controller" means type "controller_t"). Unknown/unresolvable => denied.
+ *                  Strong ONLY on a --secpol=secure image, where settypeid limits who may take a type;
+ *                  in "open" (generation) mode any process may switch to any type.
+ *   TD_ID_EXEFILE: no such policy (no-policy image, or secpolgenerate "open" mode). Falls back to
+ *                  the /proc/<pid>/exefile basename, which is SPOOFABLE (any process can be named
+ *                  "controller"). Logged as weak at start-up.
+ */
+typedef enum { TD_ID_EXEFILE = 0, TD_ID_SECPOL = 1 } td_id_mode_t;
+/* Decide the mode once (call at start-up, before serving); logs "identity mode=..." under who. */
+td_id_mode_t td_identity_init(const char *who);
+td_id_mode_t td_identity_mode(void);
+/* 1 if the sender is one of the comma-separated names (see modes above). */
+int td_sender_is(const struct _msg_info *info, const char *names);
+/* Human-readable sender description for logs: "type=<name>" or "exe=<path>". */
+const char *td_sender_desc(const struct _msg_info *info, char *buf, size_t n);
 
 /* Periodic pulse on chid every period_ns (CLOCK_MONOTONIC). Returns timer id or -1. */
 int td_tick_timer(int chid, uint64_t period_ns);
