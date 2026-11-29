@@ -1,0 +1,16 @@
+# Secrets / licences — never commit
+.env
+.env.local
+*.lic
+.qnx/
+licenses/
+# QNX build outputs
+*.o
+build/
+qnx/image/output/
+*.ifs
+*.img
+*.qcow2
+# Tooling
+node_modules/
+.DS_Store
