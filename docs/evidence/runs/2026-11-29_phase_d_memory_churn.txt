@@ -1,0 +1,81 @@
+# Phase D under host memory churn (scratchpad stress_d.sh churn: allocate+touch 4 GB, free, repeat), 2026-11-29.
+# BEFORE the fix (interlock built with the new trip log, old scale rule): 6 runs
+== load=churn rep=1 23:11:36 RESULT phase_d pass=27 fail=0
+== load=churn rep=2 23:11:59 RESULT phase_d pass=27 fail=0
+== load=churn rep=3 23:12:20 RESULT phase_d pass=27 fail=0
+== load=churn rep=4 23:13:37 RESULT phase_d pass=24 fail=3
+FAIL D-01 normal order runs VERIFY_KIT->RECONSTITUTE->DRAW->WEIGH->INDEPENDENT_CHECK->RELEASED rc=0 state=SAFE_STOP elapsed_ms=60001 last="RECONSTITUTE->SAFE_STOP interlock tripped"
+FAIL D-03 simulated syringe holds the ordered 50 000 uL at the scale syringe_ul=0 station=3 (origin=simulated)
+FAIL D-04 after release the interlock is back to INHIBITED (approval consumed) state=TRIPPED
+PASS F2-02 ZERO actuator commands for the ten-fold order drv_received 2->2 plant_motion 0->0 state=SAFE_STOP
+PASS R16-02 ZERO actuator commands for the neonatal calcium order drv_received 2->2 plant_motion 0->0 state=SAFE_STOP
+interlock t_ns=225751723988 ev=trip reasons=SCALE_STALE kit="kit ok" order_hash=0x021ceb1b3e422154 plant_read_reuse=2 hb_age_ms=175 scale_valid=0 scale_age_ms=165 plant_age_ms=183 sash_closed=1 plunger_active=0 force_mn=0 ctrl_safety=0
+controller t_ns=225754386615 ev=transition from=RECONSTITUTE to=SAFE_STOP order=ORD-0001 reason="interlock tripped"
+== load=churn rep=5 23:14:33 RESULT phase_d pass=24 fail=3
+FAIL D-00a controller boots through SELF_TEST/HOMING to IDLE state=QUARANTINE last="RECOVERY_RECONCILIATION->QUARANTINE preparation state uncertain or partial: quarantined"
+FAIL F1-02 controller logs RULE_CHECK rejection and returns to IDLE state=QUARANTINE transitions=4->4 last="RECOVERY_RECONCILIATION->QUARANTINE preparation state uncertain or partial: quarantined"
+FAIL F1-06 interlock's own barcode check refuses to arm: wrong diluent vial -> INHIBITED state=QUARANTINE last="RECOVERY_RECONCILIATION->QUARANTINE preparation state uncertain or partial: quarantined"
+== load=churn rep=6 23:15:50 RESULT phase_d pass=25 fail=2
+FAIL D-01 normal order runs VERIFY_KIT->RECONSTITUTE->DRAW->WEIGH->INDEPENDENT_CHECK->RELEASED rc=0 state=SAFE_STOP elapsed_ms=60004 last="WEIGH->SAFE_STOP interlock tripped"
+FAIL D-04 after release the interlock is back to INHIBITED (approval consumed) state=TRIPPED
+PASS F2-02 ZERO actuator commands for the ten-fold order drv_received 10->10 plant_motion 0->0 state=SAFE_STOP
+PASS R16-02 ZERO actuator commands for the neonatal calcium order drv_received 10->10 plant_motion 0->0 state=SAFE_STOP
+interlock t_ns=375174691394 ev=trip reasons=SCALE_STALE|HB_STALE kit="kit ok" order_hash=0x021ceb1b3e422154 plant_read_reuse=2 hb_age_ms=368 scale_valid=0 scale_age_ms=161 plant_age_ms=378 sash_closed=1 plunger_active=0 force_mn=0 ctrl_safety=0
+controller t_ns=375175825886 ev=transition from=WEIGH to=SAFE_STOP order=ORD-0001 reason="interlock tripped"
+
+# Earlier attempts before the fix (old interlock binary, trip inputs not yet logged): npm 4/4 pass, mem 1st run FAIL (+1 follow-on), io 4/4 pass
+== load=npm rep=1 23:02:14 RESULT phase_d pass=27 fail=0
+== load=npm rep=2 23:02:35 RESULT phase_d pass=27 fail=0
+== load=npm rep=3 23:02:56 RESULT phase_d pass=27 fail=0
+== load=npm rep=4 23:03:18 RESULT phase_d pass=27 fail=0
+== load=mem rep=1 23:04:38 RESULT phase_d pass=24 fail=3
+FAIL D-01 normal order runs VERIFY_KIT->RECONSTITUTE->DRAW->WEIGH->INDEPENDENT_CHECK->RELEASED rc=0 state=SAFE_STOP elapsed_ms=60001 last="RECONSTITUTE->SAFE_STOP interlock tripped"
+FAIL D-03 simulated syringe holds the ordered 50 000 uL at the scale syringe_ul=0 station=1 (origin=simulated)
+FAIL D-04 after release the interlock is back to INHIBITED (approval consumed) state=TRIPPED
+PASS F2-02 ZERO actuator commands for the ten-fold order drv_received 3->3 plant_motion 0->0 state=SAFE_STOP
+PASS R16-02 ZERO actuator commands for the neonatal calcium order drv_received 3->3 plant_motion 0->0 state=SAFE_STOP
+/data/var/truedraw/log/controller.log:controller t_ns=118508175307 ev=transition from=RECONSTITUTE to=SAFE_STOP order=ORD-0001 reason="interlock tripped"
+== load=mem rep=2 23:05:34 RESULT phase_d pass=24 fail=3
+FAIL D-00a controller boots through SELF_TEST/HOMING to IDLE state=QUARANTINE last="RECOVERY_RECONCILIATION->QUARANTINE preparation state uncertain or partial: quarantined"
+FAIL F1-02 controller logs RULE_CHECK rejection and returns to IDLE state=QUARANTINE transitions=4->4 last="RECOVERY_RECONCILIATION->QUARANTINE preparation state uncertain or partial: quarantined"
+FAIL F1-06 interlock's own barcode check refuses to arm: wrong diluent vial -> INHIBITED state=QUARANTINE last="RECOVERY_RECONCILIATION->QUARANTINE preparation state uncertain or partial: quarantined"
+== load=mem rep=3 23:05:56 RESULT phase_d pass=27 fail=0
+== load=mem rep=4 23:06:17 RESULT phase_d pass=27 fail=0
+== load=io rep=1 23:06:38 RESULT phase_d pass=27 fail=0
+== load=io rep=2 23:07:00 RESULT phase_d pass=27 fail=0
+== load=io rep=3 23:07:22 RESULT phase_d pass=27 fail=0
+== load=io rep=4 23:07:45 RESULT phase_d pass=27 fail=0
+
+# AFTER the fix (sampler thread + one bounded-freshness rule): 8 runs
+== load=churn rep=1 23:50:19 RESULT phase_d pass=27 fail=0
+== load=churn rep=2 23:50:42 RESULT phase_d pass=27 fail=0
+== load=churn rep=3 23:51:04 RESULT phase_d pass=27 fail=0
+== load=churn rep=4 23:52:24 RESULT phase_d pass=24 fail=3
+FAIL D-01 normal order runs VERIFY_KIT->RECONSTITUTE->DRAW->WEIGH->INDEPENDENT_CHECK->RELEASED rc=0 state=SAFE_STOP elapsed_ms=60005 last="RECONSTITUTE->SAFE_STOP interlock tripped"
+FAIL D-03 simulated syringe holds the ordered 50 000 uL at the scale syringe_ul=4013 station=2 (origin=simulated)
+FAIL D-04 after release the interlock is back to INHIBITED (approval consumed) state=TRIPPED
+PASS F2-02 ZERO actuator commands for the ten-fold order drv_received 7->7 plant_motion 0->0 state=SAFE_STOP
+PASS R16-02 ZERO actuator commands for the neonatal calcium order drv_received 7->7 plant_motion 0->0 state=SAFE_STOP
+interlock t_ns=723558669083 ev=trip reasons=KIT|SASH_OPEN|SCALE_STALE|HB_STALE|FORCE kit="kit unreadable" order_hash=0x021ceb1b3e422154 plant_read_fail=0 scale_stale_tolerated=0 hb_age_ms=608 scale_valid=1 scale_age_ms=563 plant_age_ms=564 sash_closed=0 plunger_active=1 force_mn=2147483647 ctrl_safety=0
+controller t_ns=723603674349 ev=transition from=RECONSTITUTE to=SAFE_STOP order=ORD-0001 reason="interlock tripped"
+== load=churn rep=5 23:54:13 RESULT phase_d pass=21 fail=6
+FAIL D-00a controller boots through SELF_TEST/HOMING to IDLE state=QUARANTINE last="RECOVERY_RECONCILIATION->QUARANTINE preparation state uncertain or partial: quarantined"
+FAIL F1-02 controller logs RULE_CHECK rejection and returns to IDLE state=QUARANTINE transitions=4->4 last="RECOVERY_RECONCILIATION->QUARANTINE preparation state uncertain or partial: quarantined"
+FAIL F1-06 interlock's own barcode check refuses to arm: wrong diluent vial -> INHIBITED state=QUARANTINE last="RECOVERY_RECONCILIATION->QUARANTINE preparation state uncertain or partial: quarantined"
+FAIL D-01 normal order runs VERIFY_KIT->RECONSTITUTE->DRAW->WEIGH->INDEPENDENT_CHECK->RELEASED rc=0 state=SAFE_STOP elapsed_ms=60005 last="DRAW->SAFE_STOP interlock heartbeat not answered"
+FAIL D-03 simulated syringe holds the ordered 50 000 uL at the scale syringe_ul=32569 station=1 (origin=simulated)
+FAIL D-04 after release the interlock is back to INHIBITED (approval consumed) state=TRIPPED
+PASS F2-02 ZERO actuator commands for the ten-fold order drv_received 9->9 plant_motion 0->0 state=SAFE_STOP
+PASS R16-02 ZERO actuator commands for the neonatal calcium order drv_received 9->9 plant_motion 0->0 state=SAFE_STOP
+interlock t_ns=840547710851 ev=trip reasons=KIT|SASH_OPEN|FORCE kit="kit unreadable" order_hash=0x021ceb1b3e422154 plant_read_fail=0 scale_stale_tolerated=0 hb_age_ms=4 scale_valid=1 scale_age_ms=276 plant_age_ms=252 sash_closed=0 plunger_active=1 force_mn=2147483647 ctrl_safety=0
+controller t_ns=840791977712 ev=transition from=DRAW to=SAFE_STOP order=ORD-0001 reason="interlock heartbeat not answered"
+== load=churn rep=6 23:55:09 RESULT phase_d pass=24 fail=3
+FAIL D-00a controller boots through SELF_TEST/HOMING to IDLE state=QUARANTINE last="RECOVERY_RECONCILIATION->QUARANTINE preparation state uncertain or partial: quarantined"
+FAIL F1-02 controller logs RULE_CHECK rejection and returns to IDLE state=QUARANTINE transitions=4->4 last="RECOVERY_RECONCILIATION->QUARANTINE preparation state uncertain or partial: quarantined"
+FAIL F1-06 interlock's own barcode check refuses to arm: wrong diluent vial -> INHIBITED state=QUARANTINE last="RECOVERY_RECONCILIATION->QUARANTINE preparation state uncertain or partial: quarantined"
+== load=churn rep=7 23:55:31 RESULT phase_d pass=27 fail=0
+== load=churn rep=8 23:55:54 RESULT phase_d pass=27 fail=0
+
+# Reading: after the fix every trip has an input beyond its documented limit (hb 608 ms > 300; plant 252 ms > 200),
+# i.e. a host stall the interlock must treat as a dead controller/plant. Before the fix it tripped at hb 175 / scale age 165 ms.
+# 'Follow-on' runs fail D-00a etc. because the previous failed order is still open in the journal -> QUARANTINE at boot (designed recovery).

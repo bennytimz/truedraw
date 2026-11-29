@@ -13,13 +13,17 @@
 
 #include "td_qnx.h"
 
+__thread uint64_t td_log_ns;   /* time this thread has spent inside td_log() (write to the log file), for loop diagnostics */
+
 void td_log(const char *src, const char *ev, const char *fmt, ...)
 {
+    uint64_t t0 = td_now_ns();
     va_list ap;
     printf("%s t_ns=%" PRIu64 " ev=%s ", src, td_now_ns(), ev);
     va_start(ap, fmt); vprintf(fmt, ap); va_end(ap);
     putchar('\n');
     fflush(stdout);
+    td_log_ns += td_now_ns() - t0;
 }
 
 rcvid_t td_server_receive(int chid, void *buf, size_t bufsz, struct _msg_info *info, struct _pulse *pulse,

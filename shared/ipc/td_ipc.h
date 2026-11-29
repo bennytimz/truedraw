@@ -35,6 +35,11 @@
 #define TD_ILK_NAME      "truedraw_interlock"
 #define TD_CTRL_NAME     "truedraw_controller"
 
+/* Plunger force limit while the plunger moves: ONE value, used by the controller (-> SAFE_STOP), by the interlock
+ * (-> TRIP, independent check on its own plant read), published in telemetry for the console, and documented in
+ * docs/clinical/sources.md. ENGINEERING threshold for the simulated stuck-plunger/occlusion fault, not a clinical value. */
+#define TD_PLUNGER_FORCE_LIMIT_MN 20000
+
 typedef enum {
     TD_MSG_SCALE_READ = TD_MSG_BASE + 0x01, /* scale driver -> plant: sample the load cell   */
     TD_MSG_SET_LOAD   = TD_MSG_BASE + 0x02, /* test/fault hook -> plant: set true pan mass   */
@@ -66,6 +71,7 @@ typedef enum {
     /* controller */
     TD_MSG_CTRL_STATUS  = TD_MSG_BASE + 0x40, /* anyone -> controller                        */
     TD_MSG_CTRL_ACK     = TD_MSG_BASE + 0x41, /* operator tool -> controller: clear INHIBITED/QUARANTINE */
+    TD_MSG_CTRL_RESET_STATS = TD_MSG_BASE + 0x42, /* operator tool -> controller: start a new loop-timing window */
 } td_msg_type_t;
 
 typedef struct {
@@ -208,6 +214,13 @@ typedef struct {
     uint64_t period_ns, max_late_ns, max_exec_ns;
     uint64_t late_hist[8];        /* lateness < 50us, <100us, <250us, <500us, <1ms, <2ms, <5ms, >=5ms */
     uint64_t journal_records, journal_queue_max, journal_errors;
+    /* the same loop timing for the current WINDOW (since the last operator reset; = since start if never reset).
+     * The since-start fields above are never reset. */
+    uint64_t win_start_ns, win_ticks, win_overruns, win_max_late_ns, win_max_exec_ns;
+    uint64_t win_late_hist[8];
+    /* where the slowest tick of the window spent its time: writing the log file, waiting for the state lock */
+    uint64_t worst_exec_log_ns, worst_exec_lock_ns;
+    uint32_t worst_exec_state, n_stat_resets;
 } td_ctrl_status_rep_t;
 typedef struct { td_hdr_t hdr; char operator_id[TD_ID_LEN]; } td_ctrl_ack_req_t;
 

@@ -11,7 +11,10 @@ SHELL := /bin/bash
 HOST_CC     ?= gcc
 HOST_CFLAGS ?= -std=c11 -Wall -Wextra -Werror -O2 -g -fsanitize=address,undefined
 QCC         ?= qcc
-QCFLAGS     ?= -Vgcc_ntox86_64 -std=gnu11 -Wall -Wextra -Werror -O2 -g -DTD_SW_VERSION=\"$(shell git describe --always --dirty 2>/dev/null || echo unknown)\"
+# Software version stamped into the controller (and so into every certificate). "-dirty" = built from uncommitted
+# changes: fine while developing, never for demo/evidence artifacts (use `make demo-image`, which refuses a dirty tree).
+SW_VERSION  := $(shell git describe --always --dirty 2>/dev/null || echo unknown)
+QCFLAGS     ?= -Vgcc_ntox86_64 -std=gnu11 -Wall -Wextra -Werror -O2 -g -DTD_SW_VERSION=\"$(SW_VERSION)\"
 
 INC      := -Ishared/ipc -Iqnx/lib -Icore
 SHARED   := shared/ipc/td_ipc.c
@@ -27,7 +30,7 @@ QNX_BINS   := $(QB)/plant $(QB)/scale_resmgr $(QB)/td_telemetry $(QB)/test_phase
               $(QB)/arm_resmgr $(QB)/interlock $(QB)/rules $(QB)/controller $(QB)/tdctl $(QB)/test_phase_d \
               $(QB)/gateway $(QB)/test_phase_e $(QB)/test_phase_f $(QB)/test_ai $(QB)/test_ilk_loss
 
-.PHONY: all test-host qnx image boot test-target target judge clean
+.PHONY: all test-host qnx image demo-image boot test-target target judge clean FORCE
 all: test-host
 
 # ---------- host ----------
@@ -41,6 +44,10 @@ test-host: $(UNIT_TESTS)
 
 # ---------- QNX ----------
 qnx: $(QNX_BINS)
+
+# rewritten only when the version string changes, so the controller is rebuilt whenever the stamped version would differ
+$(QB)/sw_version.stamp: FORCE | $(QB)
+	@echo '$(SW_VERSION)' | cmp -s - $@ || echo '$(SW_VERSION)' > $@
 
 $(QB)/plant: qnx/plant/plant.c $(SHARED) $(QNXLIB) $(HDRS) | $(QB)
 	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^) -lsecpol
@@ -60,7 +67,7 @@ $(QB)/interlock: qnx/interlock/interlock.c $(QDEPS) | $(QB)
 	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^) -lsecpol
 $(QB)/rules: qnx/rules/rules.c $(QDEPS) | $(QB)
 	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^) -lsecpol
-$(QB)/controller: qnx/controller/controller.c $(QDEPS) | $(QB)
+$(QB)/controller: qnx/controller/controller.c $(QDEPS) $(QB)/sw_version.stamp | $(QB)
 	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^) -lsecpol
 $(QB)/tdctl: qnx/tools/tdctl.c $(QDEPS) | $(QB)
 	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^) -lsecpol
@@ -94,6 +101,12 @@ VMDIR    := $(VMDIR_$(IMAGE))
 
 image: qnx
 	qnx/image/build-image.sh $(IMAGE)
+
+# The image to record demos and evidence from: refuses uncommitted changes, so no certificate can say "-dirty".
+demo-image:
+	@test -z "$$(git status --porcelain --untracked-files=no)" || { echo "demo-image: uncommitted changes (certificates would carry a -dirty version). Commit first:"; git status --short --untracked-files=no; exit 1; }
+	$(MAKE) image IMAGE=secure
+	@echo "demo-image: software version $(SW_VERSION)"
 
 boot:
 	@for d in $(VMDIR_secure) $(VMDIR_open) $(VMDIR_plain) qnx/image/vm; do [ -f $$d/output/qemu.pid ] && TD_VM=$(CURDIR)/$$d qnx/image/run-qemu.sh --stop >/dev/null; done; true

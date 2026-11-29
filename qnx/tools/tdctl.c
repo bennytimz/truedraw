@@ -11,6 +11,7 @@
  *   tdctl status                        controller + interlock + /dev/arm status
  *   tdctl wait <STATE> [timeout_ms]     wait until the controller reaches STATE (exit 0) or time out (exit 1)
  *   tdctl ack <operator_id>             operator acknowledges a hold/stop on the controller
+ *   tdctl reset-loop-stats <operator_id> start a new loop-timing window (since-start totals are kept)
  *   tdctl reset <operator_id>           operator resets a TRIPPED interlock (logged)
  * tdctl has NO access to /dev/arm (security policy: tdctl_t lacks channel_connect:arm_resmgr_t).
  * Motion only ever goes through the controller with an interlock permit; arm state is read from the plant.
@@ -172,6 +173,15 @@ int main(int argc, char **argv)
         } while (td_now_ns() < end);
         printf("timeout waiting for %s (state=%s last=\"%s\")\n", argv[2], td_state_str(c.state), c.last_event);
         return 1;
+    }
+    if (!strcmp(cmd, "reset-loop-stats") && argc == 3) {
+        td_ctrl_ack_req_t req; td_ack_rep_t rep;
+        memset(&req, 0, sizeof(req));
+        snprintf(req.operator_id, sizeof(req.operator_id), "%s", argv[2]);
+        td_hdr_init(&req.hdr, TD_MSG_CTRL_RESET_STATS, sizeof(req), seq++);
+        if (call(TD_CTRL_NAME, &req, sizeof(req), &rep, sizeof(rep))) return 1;
+        printf("loop stats window reset status=%d\n", rep.status);
+        return rep.status != EOK;
     }
     if ((!strcmp(cmd, "ack") || !strcmp(cmd, "reset")) && argc == 3) {
         int is_ack = !strcmp(cmd, "ack");

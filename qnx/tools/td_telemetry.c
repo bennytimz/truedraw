@@ -74,8 +74,16 @@ static void snapshot(int fd)
                (uint64_t)c.n_transitions, (uint64_t)c.n_rejected_transitions, (uint64_t)c.n_ticks, (uint64_t)c.n_overruns,
                (uint64_t)c.period_ns, (uint64_t)c.max_late_ns, (uint64_t)c.max_exec_ns);
         for (int i = 0; i < 8; i++) printf("%s%" PRIu64, i ? "," : "", (uint64_t)c.late_hist[i]);
-        printf("],\"journal_records\":%" PRIu64 ",\"journal_queue_max\":%" PRIu64 ",\"journal_errors\":%" PRIu64 "}",
+        printf("],\"journal_records\":%" PRIu64 ",\"journal_queue_max\":%" PRIu64 ",\"journal_errors\":%" PRIu64,
                (uint64_t)c.journal_records, (uint64_t)c.journal_queue_max, (uint64_t)c.journal_errors);
+        /* loop-timing window since the last operator reset (since-start values above are never reset) */
+        printf(",\"win\":{\"start_ns\":%" PRIu64 ",\"ticks\":%" PRIu64 ",\"overruns\":%" PRIu64 ",\"max_late_ns\":%" PRIu64
+               ",\"max_exec_ns\":%" PRIu64 ",\"worst_log_ns\":%" PRIu64 ",\"worst_lock_ns\":%" PRIu64 ",\"worst_state\":\"%s\",\"resets\":%u,\"late_hist\":[",
+               (uint64_t)c.win_start_ns, (uint64_t)c.win_ticks, (uint64_t)c.win_overruns, (uint64_t)c.win_max_late_ns,
+               (uint64_t)c.win_max_exec_ns, (uint64_t)c.worst_exec_log_ns, (uint64_t)c.worst_exec_lock_ns,
+               td_state_str(c.worst_exec_state), c.n_stat_resets);
+        for (int i = 0; i < 8; i++) printf("%s%" PRIu64, i ? "," : "", (uint64_t)c.win_late_hist[i]);
+        printf("]}}");
     }
     td_ilk_rep_t k;
     e = q(&coid_ilk, TD_ILK_NAME, TD_MSG_ILK_STATUS, &k, sizeof(k));
@@ -94,9 +102,9 @@ static void snapshot(int fd)
     e = q(&coid_plant, TD_PLANT_NAME, TD_MSG_ARM_STATUS, &a, sizeof(a));
     if (e) printf(",\"arm\":{\"ok\":0,\"errno\":%d}", e);
     else printf(",\"arm\":{\"ok\":1,\"origin\":\"simulated\",\"t_ns\":%" PRIu64 ",\"station\":%u,\"target_station\":%u,\"moving\":%u,\"plunger_active\":%u"
-                ",\"syringe_ul\":%d,\"plunger_remaining_ul\":%d,\"force_mn\":%d,\"sash_closed\":%u,\"motion_cmds\":%u,\"stop_cmds\":%u"
+                ",\"syringe_ul\":%d,\"plunger_remaining_ul\":%d,\"force_mn\":%d,\"force_limit_mn\":%d,\"sash_closed\":%u,\"motion_cmds\":%u,\"stop_cmds\":%u"
                 ",\"q1_mdeg\":%d,\"q2_mdeg\":%d,\"plunger_stuck\":%u}",
-                (uint64_t)a.t_ns, a.station, a.target_station, a.moving, a.plunger_active, a.syringe_ul, a.plunger_remaining_ul, a.force_mn,
+                (uint64_t)a.t_ns, a.station, a.target_station, a.moving, a.plunger_active, a.syringe_ul, a.plunger_remaining_ul, a.force_mn, TD_PLUNGER_FORCE_LIMIT_MN,
                 a.sash_closed, a.motion_cmds, a.stop_cmds, a.q1_mdeg, a.q2_mdeg, a.plunger_stuck);
     td_kit_rep_t kit;
     e = q(&coid_plant, TD_PLANT_NAME, TD_MSG_KIT_READ, &kit, sizeof(kit));

@@ -23,7 +23,7 @@ Every case checks the same seven points:
 | | |
 |---|---|
 | **Injected** | `tdctl plunger stuck` on entering DRAW. The plant's plunger stops advancing and its force reads 45 000 mN (SYNTHETIC). |
-| **Detected by** | Either of two paths, whichever samples first: the controller (force > 20 000 mN) or the interlock's own plant read (force > 30 000 mN). |
+| **Detected by** | Either of two paths, whichever samples first: the controller or the interlock's own plant read, both against the same limit (force > 20 000 mN, `TD_PLUNGER_FORCE_LIMIT_MN`). |
 | **Response** | SAFE_STOP. The permit is revoked: the interlock trips on FORCE, or on CTRL_STOP when the controller reports SAFE_STOP. |
 | **Recovery** | The preparation is quarantined. The interlock needs an operator reset. |
 | **Observed** | All three outcomes occurred across the runs: "plunger force 45000 mN > 20000 mN", "interlock tripped", and "plunger stopped short: 9600 of 50000 uL". Detection took ≤ 381 ms after injection, measured from DRAW entry; the plunger command starts after the move to the diluent vial. |

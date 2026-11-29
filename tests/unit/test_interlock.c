@@ -1,6 +1,7 @@
 /* Host unit tests: interlock arming, supervision, permits, reset, kit identity. */
 #include <string.h>
 #include "td_interlock.h"
+#include "td_ipc.h"
 #include "tdtest.h"
 
 #define MS 1000000ull
@@ -55,13 +56,13 @@ int main(void)
     CHECK(td_ilk_supervise(&k, &in, &lim, 2100 * MS) == TD_ILK_R_HB_STALE && k.state == TD_ILK_TRIPPED);
     td_ilk_reset(&k, "OP");
     /* F5 support: plunger over-force trips (only while the plunger moves); limit at the boundary passes */
-    lim.max_force_mn = 30000;
+    lim.max_force_mn = TD_PLUNGER_FORCE_LIMIT_MN;   /* the one shipped value (20 000 mN) */
     td_ilk_try_arm(&k, &good, &lim, 2200 * MS);
     in = good; in.plunger_active = 0; in.force_mn = 45000;
     CHECK(td_ilk_supervise(&k, &in, &lim, 2210 * MS) == 0 && k.state == TD_ILK_ARMED);
-    in = good; in.plunger_active = 1; in.force_mn = 30000;
+    in = good; in.plunger_active = 1; in.force_mn = TD_PLUNGER_FORCE_LIMIT_MN;
     CHECK(td_ilk_supervise(&k, &in, &lim, 2220 * MS) == 0 && k.state == TD_ILK_ARMED);
-    in = good; in.plunger_active = 1; in.force_mn = 30001;
+    in = good; in.plunger_active = 1; in.force_mn = TD_PLUNGER_FORCE_LIMIT_MN + 1;
     CHECK(td_ilk_supervise(&k, &in, &lim, 2230 * MS) == TD_ILK_R_FORCE && k.state == TD_ILK_TRIPPED);
     td_ilk_reset(&k, "OP");
     /* controller reporting a safety state revokes the permit */

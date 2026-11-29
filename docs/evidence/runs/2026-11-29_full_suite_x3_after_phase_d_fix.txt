@@ -1,0 +1,22 @@
+# Full on-target suite x3 after the phase D fix (interlock sampler), 2026-11-29, image built from the working tree (pre-commit).
+## run 1
+RESULT phase_c pass=18 fail=0
+RESULT phase_d pass=27 fail=0
+RESULT phase_e pass=50 fail=0
+RESULT phase_f pass=11 fail=0
+RESULT ai pass=14 fail=0
+RESULT ilk_loss pass=10 fail=0
+## run 2
+RESULT phase_c pass=18 fail=0
+RESULT phase_d pass=27 fail=0
+RESULT phase_e pass=50 fail=0
+RESULT phase_f pass=11 fail=0
+RESULT ai pass=14 fail=0
+RESULT ilk_loss pass=10 fail=0
+## run 3
+RESULT phase_c pass=18 fail=0
+RESULT phase_d pass=27 fail=0
+RESULT phase_e pass=50 fail=0
+RESULT phase_f pass=11 fail=0
+RESULT ai pass=14 fail=0
+RESULT ilk_loss pass=10 fail=0

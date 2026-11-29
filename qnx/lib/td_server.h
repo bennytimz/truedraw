@@ -57,5 +57,6 @@ int td_tick_timer(int chid, uint64_t period_ns, int prio);
 
 /* Structured log line: "<src> t_ns=<monotonic> ev=<ev> <fmt...>" to stdout, flushed. */
 void td_log(const char *src, const char *ev, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
+extern __thread uint64_t td_log_ns;
 
 #endif

@@ -1,4 +1,5 @@
 # FIRST full run after the same change: phase D FAILED (D-01/D-03/D-04: interlock tripped during RECONSTITUTE). Kept as evidence.
+# EXPLAINED + FIXED 2026-11-29: a host memory-reclaim stall made one scale read late; the interlock tripped on a single STALE sample although it was within its 500 ms freshness limit. See docs/evidence/phase-d-intermittent.md.
 # The host was busy at the time (npm install / tsc running). The trip reason was NOT captured (the suite's closing restart wiped the log).
 # NOT reproduced in: 2x phase D alone, 2x phase C+D with the bridge streaming, 1x phase D with 6 busy-loop processes saturating the host, and the full suite rerun on an idle host (docs/evidence/runs/2026-11-29_joints_full_suite.txt: all pass).
 # Fix to the test infrastructure: make test-target now prints the target logs on any failure, before the restart.

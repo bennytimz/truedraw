@@ -37,7 +37,8 @@ start)
     [ -n "$L" ] || { echo "could not find the Windows Wi-Fi address; set TD_LAN_IP=<address>" >&2; exit 1; }
     [ -f "$ROOT/console/dist/index.html" ] || { echo "console not built: cd console && npm run build" >&2; exit 1; }
     if [ -f "$RUN/bridge.pid" ] && kill -0 "$(cat "$RUN/bridge.pid")" 2>/dev/null; then kill "$(cat "$RUN/bridge.pid")"; sleep 1; fi
-    python3 "$ROOT/tools/bridge.py" --readonly --bind "$W" --port "$PORT" > "$RUN/bridge.log" 2>&1 &
+    # certificate QR codes served by THIS bridge open the audit page on the phone (same Wi-Fi), not on the laptop
+    python3 "$ROOT/tools/bridge.py" --readonly --bind "$W" --port "$PORT" --audit-base "${TD_AUDIT_BASE:-http://$L:$PORT}" > "$RUN/bridge.log" 2>&1 &
     echo $! > "$RUN/bridge.pid"; sleep 2
     kill -0 "$(cat "$RUN/bridge.pid")" 2>/dev/null || { echo "bridge failed:"; cat "$RUN/bridge.log"; exit 1; }
     if [ "$(fwd_now)" = "$L -> $W:$PORT" ]; then echo "Windows forward already in place"
@@ -45,6 +46,9 @@ start)
     echo
     echo "Phone URL (same Wi-Fi):  http://$L:$PORT/"
     echo "Read-only: telemetry and replay only. Stop with: tools/phone_view.sh stop"
+    echo "Certificate QR codes on this view open: http://$L:$PORT/audit/..."
+    echo "For the operator console on the laptop with phone-openable QR codes:"
+    echo "  python3 tools/bridge.py --audit-base http://$L:$PORT"
     ;;
 stop)
     L="$(lan_ip)"

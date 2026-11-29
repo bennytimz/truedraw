@@ -34,7 +34,8 @@ size_t td_req_size(uint16_t type)
     case TD_MSG_HEARTBEAT:    return sizeof(td_heartbeat_req_t);
     case TD_MSG_PERMIT_CHECK: return sizeof(td_permit_req_t);
     case TD_MSG_ILK_RESET:    return sizeof(td_ilk_reset_req_t);
-    case TD_MSG_CTRL_ACK:     return sizeof(td_ctrl_ack_req_t);
+    case TD_MSG_CTRL_ACK:
+    case TD_MSG_CTRL_RESET_STATS: return sizeof(td_ctrl_ack_req_t);
     default:                return 0;
     }
 }
@@ -51,7 +52,8 @@ size_t td_rep_size(uint16_t req_type)
     case TD_MSG_PLANT_RESET:
     case TD_MSG_SET_PLUNGER_FAULT:
     case TD_MSG_RULE_RESULT:
-    case TD_MSG_CTRL_ACK:   return sizeof(td_ack_rep_t);
+    case TD_MSG_CTRL_ACK:
+    case TD_MSG_CTRL_RESET_STATS: return sizeof(td_ack_rep_t);
     case TD_MSG_ARM_STATUS: return sizeof(td_arm_status_rep_t);
     case TD_MSG_KIT_READ:   return sizeof(td_kit_rep_t);
     case TD_MSG_SUBMIT_ORDER: return sizeof(td_submit_order_rep_t);

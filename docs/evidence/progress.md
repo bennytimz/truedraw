@@ -366,3 +366,29 @@ Append-only. One entry per gate: files changed, commands run, target used, test 
 
 - **3D vs loop overruns, laptop (2026-11-29):** interleaved 2 runs x 8 orders per mode, raw in `docs/evidence/runs/2026-11-29_hostload_3d.txt`, table in `timing-report.md`. Baseline 11/20 overruns; 2D 10/74; 3D software-GL 133/143 (one interlock trip, 7 of 8 released); 3D Edge with GPU 12/6. So: 3D in software rendering does disturb the loop; with a GPU it did not measurably. 2D result is noisy. Phone measurement NOT done yet (needs the phone open on the page).
 - **3D vs loop overruns, phone (2026-11-29):** phone 2D 0 overruns, phone 3D 0 overruns (8/8 released each, no trips, remote viewer and remote 3D heartbeat confirmed throughout). One run each; within baseline spread. Raw in `docs/evidence/runs/2026-11-29_hostload_phone.txt`.
+
+## Part 1: credibility fixes (2026-11-29)
+- **Clean-clone `make judge` of 66c9016 before any change:** 145 checks, OVERALL PASS (`runs/2026-11-29_judge_clean_clone_66c9016.txt`).
+- **The intermittent phase D failure: explained and fixed.** The failure was reproduced under host memory churn, and
+  root-caused from a new interlock trip log that records the inputs behind every trip.
+  - **Cause:** a host memory-reclaim stall made one scale read late. The interlock tripped on that single STALE sample,
+    although it was within its own 500 ms freshness limit.
+  - **Fixes:** one bounded-freshness rule for the scale, and a sensor sampler thread, so the interlock never waits on a
+    sensor while it answers heartbeats.
+  - **Found and fixed on the way:** a dead load cell could make the interlock deaf to heartbeats.
+  - **Write-up:** `docs/evidence/phase-d-intermittent.md`.
+  - **Verification:** the full suite passed 3 times in a row. Under memory churn, the only trips now have an input
+    beyond its documented limit.
+- **Plunger force limit:** one value, 20 N (`TD_PLUNGER_FORCE_LIMIT_MN` in `shared/ipc/td_ipc.h`). The controller,
+  interlock, unit test, telemetry (`arm.force_limit_mn`), console and docs all use it; the interlock previously had 30 N.
+- **No "-dirty" artifacts:**
+  - `make demo-image` refuses a tree with uncommitted changes.
+  - The controller is rebuilt whenever the version string changes (stamp file), so a stale version cannot be baked in.
+  - `make judge` builds from a clean clone.
+- **Phone-openable certificate QR codes:** `bridge.py --audit-base http://<Wi-Fi IP>:8081` (or `TD_AUDIT_BASE`), and
+  `tools/phone_view.sh start` sets it automatically for the read-only bridge.
+- **Loop-timing window:**
+  - `tdctl reset-loop-stats OPERATOR`, also available as a bridge action, starts a new timing window.
+  - The since-start counters are never reset, and each closed window is logged.
+  - The controller records how the slowest tick in the window spent its time: writing the log, waiting for the lock,
+    and which state it was in.

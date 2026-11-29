@@ -43,7 +43,7 @@
 - **Restart detection relies on a marker file** on `/data`. If the marker cannot be written, the interlock logs `marker_failed`, and a later restart would come up INHIBITED instead of TRIPPED. It would still have no approvals or permits, so it could not arm without a fresh rule PASS.
 - **Shared sensors:** the controller and interlock read the same simulated load cell, plunger force and plant, so their independence is in the software, not in the sensing. The gravimetric check is an *independent software cross-check*.
 - **Density is ASSUMED** (1.000 g/mL, no reviewed source), and the plant uses the same value, so the check cannot detect density error (`docs/clinical/gravimetric-model.md`).
-- **Thresholds** (2 % tolerance, 30 N force limit, 200 ms plant-read freshness, stability window) are engineering values, not clinical ones.
+- **Thresholds** (2 % tolerance, 20 N force limit (one value for controller and interlock), 200 ms plant-read freshness, stability window) are engineering values, not clinical ones.
 - **Reconciliation trusts the simulated plant's report** of physical state. A real cell would need independent sensing.
 - **All services run as uid 0.** Isolation is by security type, not by uid. Root can still remount `/system` read-write.
 - **Timing** comes from QEMU/KVM on a laptop under WSL2: behaviour in that environment, not hard real-time guarantees.

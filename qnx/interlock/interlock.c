@@ -53,19 +53,21 @@ typedef union {
 typedef struct { int used, consumed; uint64_t hash; td_order_t order; } approved_t;
 
 static td_ilk_t K;
-/* Engineering thresholds (not clinical). max_force_mn is the interlock's own limit, set above the controller's
- * 20 000 mN so the controller normally stops first; the interlock trips if it does not. */
+/* Engineering thresholds (not clinical). The force limit is the same value the controller uses
+ * (TD_PLUNGER_FORCE_LIMIT_MN), checked independently on the interlock's own plant read: whichever sees it first stops. */
 static td_ilk_limits_t LIM = { .max_scale_age_ns = 500 * MS, .max_hb_age_ns = 300 * MS, .permit_ttl_ns = 500 * MS,
-                               .max_force_mn = 30000 };
+                               .max_force_mn = TD_PLUNGER_FORCE_LIMIT_MN };
 static approved_t APPROVED[MAX_APPROVED];
 static int plant_coid = -1, scale_fd = -1;
 static uint32_t seq;
 static uint64_t last_hb_ns;
+static uint64_t st_last_ns;                /* when the plant last answered a status read */
+static uint64_t n_scale_stale_tolerated;   /* supervision ticks that saw a STALE (not FAULT) scale sample within max age */
+static long long plant_age_ms(void) { return st_last_ns ? (long long)((td_now_ns() - st_last_ns) / MS) : -1LL; }
 static uint32_t ctrl_state;
 static uint64_t n_identity_rejects;
 static int32_t tolerance_ppm = TD_GRAV_TOLERANCE_PPM_DEFAULT;   /* ENGINEERING DEMO THRESHOLD, not clinical */
 #define PLANT_FRESH_NS (200 * MS)   /* engineering limit: plant readings older than this are unreadable */
-static uint64_t n_plant_read_reuse;
 static int64_t tare_ug;          /* interlock's own tare read for tare_hash (0 = none) */
 static uint64_t tare_hash;
 static char today[8];
@@ -124,7 +126,85 @@ static int scale_read(td_scale_sample_t *s)
     return 0;
 }
 
-/* Gather inputs for a given order hash from independent sources. */
+/* ---------- sensor sampler thread ----------
+ * The interlock's server thread answers heartbeats, permit checks and its own supervision tick. It must never wait
+ * on a sensor: a dead load cell makes /dev/scale block for up to its 100 ms plant budget per read, and a blocked
+ * safety monitor stops answering the controller (found while fixing the phase D intermittent failure, see
+ * docs/evidence/phase-d-intermittent.md). So a separate thread samples the plant status, the kit barcodes and the
+ * scale on its OWN connections, and keeps the last good reading with the time it was taken. Plant status and kit
+ * are sampled every SAMPLE_NS; the scale only while ARMED, every 2nd cycle (50 ms, the old supervision rate):
+ * /dev/scale serves one read at a time and a dead load cell holds each read for 100 ms, so sampling it while idle
+ * would starve the controller's and the tests' own scale reads. Arming takes one direct scale read instead.
+ * Supervision then applies ONE bounded-freshness rule per source, from those timestamps:
+ *   plant status / kit : the last good read must be at most PLANT_FRESH_NS (200 ms) old, else "unreadable" (trip)
+ *   scale              : age of the last good sample (driver age + time since our read) at most max_scale_age
+ *                        (500 ms); a driver FAULT (>= 3 consecutive failed reads) trips at once.
+ * Measurement reads (tare, gross, kit at VERIFY_MASS) are still taken directly, on demand, and must be VALID. */
+#define SAMPLE_NS (25 * MS)
+static struct {
+    pthread_mutex_t m;
+    td_arm_status_rep_t st;  uint64_t st_ns;     /* last good plant status, when it was read (0 = never) */
+    td_kit_rep_t        kit; uint64_t kit_ns;    /* last good kit read */
+    td_scale_sample_t   sc;  uint64_t sc_ns;     /* last scale driver answer that was not FAULT, when it was read */
+    uint32_t            sc_flags_now;            /* flags of the most recent scale answer (FAULT shows here at once) */
+    uint64_t n_samples, n_plant_fail, n_scale_fail, max_cycle_ns;
+} SMP = { .m = PTHREAD_MUTEX_INITIALIZER, .sc_flags_now = TD_SCALE_F_FAULT };
+
+static void *sampler(void *arg)
+{
+    int prio = *(int *)arg;
+    struct sched_param sp = { .sched_priority = prio };
+    pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
+    int coid = -1, fd = -1;
+    uint32_t sseq = 1u << 24;                    /* own sequence space, distinct from the server thread's */
+    unsigned cycle = 0;
+    struct timespec next;
+    clock_gettime(CLOCK_MONOTONIC, &next);
+    for (;;) {
+        next.tv_nsec += (long)SAMPLE_NS;
+        while (next.tv_nsec >= 1000000000L) { next.tv_nsec -= 1000000000L; next.tv_sec++; }
+        clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL);
+        uint64_t t0 = td_now_ns();
+        if (coid == -1) coid = name_open(TD_PLANT_NAME, 0);
+        td_simple_req_t req;
+        td_arm_status_rep_t st; td_kit_rep_t kit;
+        int ps = -1, ks = -1;
+        if (coid != -1) {
+            td_hdr_init(&req.hdr, TD_MSG_ARM_STATUS, sizeof(req), ++sseq);
+            ps = td_send(coid, &req, sizeof(req), &st, sizeof(st), 30 * MS);
+            if (ps == -1 && (errno == ESRCH || errno == EBADF)) { name_close(coid); coid = -1; }
+        }
+        uint64_t t_ps = td_now_ns();
+        if (coid != -1) {
+            td_hdr_init(&req.hdr, TD_MSG_KIT_READ, sizeof(req), ++sseq);
+            ks = td_send(coid, &req, sizeof(req), &kit, sizeof(kit), 30 * MS);
+        }
+        uint64_t t_ks = td_now_ns();
+        td_scale_sample_t sc;
+        int ss = -2;                                           /* -2 = not sampled this cycle */
+        if (K.state == TD_ILK_ARMED && (++cycle & 1) == 0) {  /* K.state: aligned word written by the server thread */
+            if (fd == -1) fd = open(TD_SCALE_PATH, O_RDONLY);
+            ss = fd == -1 ? -1 : devctl(fd, TD_DCMD_SCALE_READ, &sc, sizeof(sc), NULL);
+            if (fd != -1 && ss != EOK) { close(fd); fd = -1; }
+        }
+        uint64_t t_sc = td_now_ns();
+        pthread_mutex_lock(&SMP.m);
+        SMP.n_samples++;
+        if (ps == 0) { SMP.st = st; SMP.st_ns = t_ps; } else SMP.n_plant_fail++;
+        if (ks == 0) { SMP.kit = kit; SMP.kit_ns = t_ks; }
+        if (ss == -2) { /* scale not sampled this cycle */ }
+        else if (ss == EOK) {
+            SMP.sc_flags_now = sc.flags;
+            if (!(sc.flags & TD_SCALE_F_FAULT) && (sc.flags & (TD_SCALE_F_VALID | TD_SCALE_F_STALE))) { SMP.sc = sc; SMP.sc_ns = t_sc; }
+            if (sc.flags != TD_SCALE_F_VALID) SMP.n_scale_fail++;
+        } else { SMP.sc_flags_now = TD_SCALE_F_FAULT; SMP.n_scale_fail++; }
+        if (t_sc - t0 > SMP.max_cycle_ns) SMP.max_cycle_ns = t_sc - t0;
+        pthread_mutex_unlock(&SMP.m);
+    }
+    return NULL;
+}
+
+/* Gather inputs for a given order hash from independent sources (the sampler's timestamped readings). */
 static void gather(uint64_t hash, td_ilk_inputs_t *in, char *kit_detail, size_t kn)
 {
     memset(in, 0, sizeof(*in));
@@ -136,34 +216,44 @@ static void gather(uint64_t hash, td_ilk_inputs_t *in, char *kit_detail, size_t 
     }
     in->rule_pass_hash = a ? a->hash : 0;
 
-    /* Bounded freshness, not one-shot: a single late plant reply (IPC timeout 30 ms) reuses the last GOOD reading
-     * if it is at most PLANT_FRESH_NS old; older than that it counts as unreadable (trip). Same principle as the
-     * scale's max_scale_age. A read that succeeds with a bad value is never smoothed over. */
-    static td_kit_rep_t kit_last; static uint64_t kit_last_ns;
-    td_kit_rep_t kit;
-    uint64_t tnow = td_now_ns();
-    int kr = a ? plant_kit(&kit) : -1;
-    if (kr == 0) { kit_last = kit; kit_last_ns = tnow; }
-    else if (a && kit_last_ns && tnow - kit_last_ns <= PLANT_FRESH_NS) { kit = kit_last; kr = 0; n_plant_read_reuse++; }
-    if (a && kr == 0) {
+    if (K.state != TD_ILK_ARMED) {
+        /* arming decision: one direct scale read (the sampler reads the scale only while armed) */
+        td_scale_sample_t d;
+        int r = scale_read(&d);
+        pthread_mutex_lock(&SMP.m);
+        if (r == 0) {
+            SMP.sc_flags_now = d.flags;
+            if (!(d.flags & TD_SCALE_F_FAULT) && (d.flags & (TD_SCALE_F_VALID | TD_SCALE_F_STALE))) { SMP.sc = d; SMP.sc_ns = td_now_ns(); }
+        } else SMP.sc_flags_now = TD_SCALE_F_FAULT;
+        pthread_mutex_unlock(&SMP.m);
+    }
+    pthread_mutex_lock(&SMP.m);
+    td_arm_status_rep_t st = SMP.st; uint64_t st_ns = SMP.st_ns;
+    td_kit_rep_t kit = SMP.kit;      uint64_t kit_ns = SMP.kit_ns;
+    td_scale_sample_t sc = SMP.sc;   uint64_t sc_ns = SMP.sc_ns; uint32_t scf = SMP.sc_flags_now;
+    pthread_mutex_unlock(&SMP.m);
+    uint64_t now = td_now_ns();
+    st_last_ns = st_ns;
+
+    int kr = a && kit_ns && now - kit_ns <= PLANT_FRESH_NS;
+    if (kr) {
         const char *why = td_kit_check(&a->order, kit.drug, kit.diluent, today);
         in->kit_ok = why == NULL;
         snprintf(kit_detail, kn, "%s", why ? why : "kit ok");
     } else {
         snprintf(kit_detail, kn, "%s", a ? "kit unreadable" : "no approved order");
     }
-    td_arm_status_rep_t st;
-    static td_arm_status_rep_t st_last; static uint64_t st_last_ns;
-    int ps = plant_status(&st) == 0;
-    if (ps) { st_last = st; st_last_ns = tnow; }
-    else if (st_last_ns && tnow - st_last_ns <= PLANT_FRESH_NS) { st = st_last; ps = 1; n_plant_read_reuse++; }
+    int ps = st_ns && now - st_ns <= PLANT_FRESH_NS;
     in->sash_closed = ps && st.sash_closed;
     in->plunger_active = ps ? (int)st.plunger_active : 1;   /* unreadable plant: assume moving */
     in->force_mn = ps ? st.force_mn : INT32_MAX;
     in->ctrl_safety_state = td_sm_is_safety(ctrl_state);
-    td_scale_sample_t s;
-    if (scale_read(&s) == 0) { in->scale_valid = (s.flags == TD_SCALE_F_VALID); in->scale_age_ns = s.age_ns; }
-    uint64_t now = td_now_ns();
+    if (sc_ns && !(scf & TD_SCALE_F_FAULT)) {
+        in->scale_valid = 1;
+        in->scale_age_ns = sc.age_ns + (now - sc_ns);          /* age of the last good sample, as of now */
+        if (sc.flags == TD_SCALE_F_STALE) n_scale_stale_tolerated++;
+    }
+    if (K.state != TD_ILK_ARMED && scf != TD_SCALE_F_VALID) in->scale_valid = 0;   /* arming needs a VALID sample now */
     in->hb_age_ns = last_hb_ns ? now - last_hb_ns : UINT64_MAX;
 }
 
@@ -200,7 +290,12 @@ static void supervise(void)
     uint32_t v = td_ilk_supervise(&K, &in, &LIM, td_now_ns());
     if (v) {
         char rs[160];
-        td_log("interlock", "trip", "reasons=%s kit=\"%s\" order_hash=0x%016" PRIx64 " plant_read_reuse=%" PRIu64, td_ilk_reason_str(v, rs, sizeof(rs)), kd, K.order_hash, n_plant_read_reuse);
+        /* log the inputs that tripped, so every trip is explainable from the log alone (ages in ms; UINT64_MAX = never) */
+        td_log("interlock", "trip", "reasons=%s kit=\"%s\" order_hash=0x%016" PRIx64 " plant_read_fail=%" PRIu64 " scale_stale_tolerated=%" PRIu64
+               " hb_age_ms=%lld scale_valid=%d scale_age_ms=%lld plant_age_ms=%lld sash_closed=%d plunger_active=%d force_mn=%d ctrl_safety=%d",
+               td_ilk_reason_str(v, rs, sizeof(rs)), kd, K.order_hash, SMP.n_plant_fail, n_scale_stale_tolerated,
+               in.hb_age_ns == UINT64_MAX ? -1LL : (long long)(in.hb_age_ns / MS), in.scale_valid,
+               (long long)(in.scale_age_ns / MS), plant_age_ms(), in.sash_closed, in.plunger_active, in.force_mn, in.ctrl_safety_state);
         plant_stop();
     }
 }
@@ -230,6 +325,10 @@ int main(int argc, char **argv)
     name_attach_t *att = name_attach(NULL, TD_ILK_NAME, 0);
     if (!att) { perror("interlock: name_attach"); return EXIT_FAILURE; }
     if (td_tick_timer(att->chid, TICK_NS, tick_prio) == -1) { perror("interlock: timer"); return EXIT_FAILURE; }
+    /* sensor sampler: just below the supervision tick, above the controller (20) and Zone B (<= 10) */
+    static int sampler_prio; sampler_prio = tick_prio - 1;
+    pthread_t smp;
+    if (pthread_create(&smp, NULL, sampler, &sampler_prio) != 0) { perror("interlock: sampler"); return EXIT_FAILURE; }
     td_identity_init("interlock");
     int restarted = access(marker, F_OK) == 0;
     int mfd = open(marker, O_WRONLY | O_CREAT | O_TRUNC, 0644);

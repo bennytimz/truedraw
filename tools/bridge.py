@@ -68,6 +68,7 @@ ACTIONS = {
     "order-normal":     ("Submit the normal signed order (ceftriaxone 1 g IV in 50 mL NaCl 0.9%)", order_cmd("normal_ceftriaxone_iv.txt")),
     "ack":              ("Operator acknowledges the hold (OP-CONSOLE)", f"{TD} ack OP-CONSOLE"),
     "reset":            ("Operator resets a TRIPPED interlock (OP-CONSOLE)", f"{TD} reset OP-CONSOLE"),
+    "reset-loop-stats": ("Start a new loop-timing window (since-start totals are kept and logged)", f"{TD} reset-loop-stats OP-CONSOLE"),
     # fault lab
     "f1-lidocaine":     ("F1: IV ceftriaxone + lidocaine order (rule engine must block it)", f"{TD} kit '{BC_CEF}' '{BC_LIDO}'; " + order_cmd("f1_lidocaine_iv.txt")),
     "f1-wrong-vial":    ("F1b: valid order but the lidocaine vial is in the kit (interlock barcode check)", f"{TD} kit '{BC_CEF}' '{BC_LIDO}'; " + order_cmd("normal_ceftriaxone_iv.txt")),
@@ -329,7 +330,14 @@ def main():
     ap.add_argument("--readonly", action="store_true", help="telemetry + replay only; refuse every command")
     ap.add_argument("--period-ms", type=int, default=100)
     ap.add_argument("--static", default=os.path.join(ROOT, "console", "dist"))
+    ap.add_argument("--audit-base", default=os.environ.get("TD_AUDIT_BASE", ""),
+                    help="base URL the certificate QR codes point at, e.g. http://192.168.1.20:8081 so a phone on the "
+                         "same Wi-Fi opens the read-only audit page (default: env TD_AUDIT_BASE, else http://127.0.0.1:<port>)")
     a = ap.parse_args()
+    base = a.audit_base or f"http://127.0.0.1:{a.port}"
+    if not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?", base):
+        sys.exit(f"bridge: --audit-base must look like http://host[:port], got {base!r}")
+    replay.AUDIT_BASE = base
     global READONLY
     READONLY = a.readonly
     if a.bind not in ("127.0.0.1", "localhost", "::1") and not a.readonly:
@@ -338,7 +346,8 @@ def main():
     srv = ThreadingHTTPServer((a.bind, a.port), H)
     srv.static_dir = a.static if os.path.isdir(a.static) else None
     srv.daemon_threads = True
-    print(f"bridge: http://{a.bind}:{a.port}/ {'READ-ONLY ' if READONLY else ''}(telemetry {a.period_ms} ms, static={srv.static_dir})", flush=True)
+    print(f"bridge: http://{a.bind}:{a.port}/ {'READ-ONLY ' if READONLY else ''}(telemetry {a.period_ms} ms, static={srv.static_dir}, "
+          f"certificate QR -> {replay.AUDIT_BASE}/audit/...)", flush=True)
     srv.serve_forever()
 
 

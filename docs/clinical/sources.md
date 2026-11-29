@@ -87,7 +87,7 @@ This label contains the same lidocaine contraindication, calcium warning, adult 
 | Fluid density 1.000 g/mL | `qnx/interlock/interlock.c` (expected mass), `qnx/plant/plant.c` (simulated truth) | **ASSUMED** — not sourced. The plant and interlock share this assumption (common cause); a sourced density for the reconstituted solution is Phase F work. |
 | Syringe tare 20.000 g | as above | **SYNTHETIC** |
 | Mass tolerance 2% of fluid mass | `interlock -t` (ppm) | **ENGINEERING DEMO THRESHOLD**, not a clinical acceptance criterion |
-| Plunger force limit 20 N | `qnx/controller/controller.c` | **ENGINEERING THRESHOLD** for the simulated stuck-plunger fault |
+| Plunger force limit 20 N (one value: controller SAFE_STOP and interlock trip; also shown on the console) | `shared/ipc/td_ipc.h` `TD_PLUNGER_FORCE_LIMIT_MN` | **ENGINEERING THRESHOLD** for the simulated stuck-plunger fault |
 
 ## Review log
 

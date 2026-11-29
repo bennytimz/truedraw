@@ -44,7 +44,7 @@
 
 #define MS UINT64_C(1000000)
 #define PLUNGER_RATE_UL_S   5000
-#define FORCE_LIMIT_MN      20000      /* above this while the plunger moves => occlusion/stuck: SAFE_STOP (engineering threshold) */
+#define FORCE_LIMIT_MN      TD_PLUNGER_FORCE_LIMIT_MN   /* above this while the plunger moves => occlusion/stuck: SAFE_STOP (engineering threshold, td_ipc.h) */
 #define STEP_TIMEOUT_NS     (20000 * MS)
 #define ILK_STATE_UNKNOWN 0xFFFFFFFFu   /* interlock did not answer: never treated as ARMED */
 #define SETTLE_NS           (200 * MS)
@@ -156,6 +156,9 @@ static struct {
     char     ack_operator[TD_ID_LEN];
     /* stats */
     uint64_t ticks, overruns, max_late_ns;
+    /* current timing window (operator-resettable); the since-start counters above are never reset */
+    uint64_t w_start_ns, w_ticks, w_overruns, w_max_late_ns, w_max_exec_ns, w_hist[8];
+    uint64_t worst_log_ns, worst_lock_ns; uint32_t worst_state, n_resets;
     char     last_event[96];
 } C = { .arm_fd = -1, .scale_fd = -1, .rules = -1, .ilk = -1, .period_ns = 20 * MS, .prio = 20 };
 
@@ -651,6 +654,11 @@ static void *server(void *arg)
             snprintf(rep.last_event, sizeof(rep.last_event), "%s", C.last_event);
             rep.period_ns = C.period_ns; rep.max_late_ns = C.max_late_ns; rep.max_exec_ns = C.max_exec_ns;
             memcpy(rep.late_hist, C.late_hist, sizeof(rep.late_hist));
+            rep.win_start_ns = C.w_start_ns; rep.win_ticks = C.w_ticks; rep.win_overruns = C.w_overruns;
+            rep.win_max_late_ns = C.w_max_late_ns; rep.win_max_exec_ns = C.w_max_exec_ns;
+            memcpy(rep.win_late_hist, C.w_hist, sizeof(rep.win_late_hist));
+            rep.worst_exec_log_ns = C.worst_log_ns; rep.worst_exec_lock_ns = C.worst_lock_ns;
+            rep.worst_exec_state = C.worst_state; rep.n_stat_resets = C.n_resets;
             pthread_mutex_lock(&JQ.m);
             rep.journal_records = J.n_records; rep.journal_queue_max = JQ.max_depth; rep.journal_errors = JQ.errors;
             pthread_mutex_unlock(&JQ.m);
@@ -669,6 +677,28 @@ static void *server(void *arg)
                 rep.status = EBUSY;
                 td_log("controller", "ack_refused", "state=%s operator=\"%s\" reason=\"no hold to acknowledge\"", td_state_str(SM.state), msg.ack.operator_id);
             } else { C.ack_pending = 1; snprintf(C.ack_operator, sizeof(C.ack_operator), "%s", msg.ack.operator_id); }
+            MsgReply(rcvid, EOK, &rep, sizeof(rep));
+        } else if (msg.hdr.type == TD_MSG_CTRL_RESET_STATS) {
+            /* starts a new loop-timing WINDOW; the since-start counters are kept (and logged here, so the full
+             * history survives in the log). Operator tool only, like ack. */
+            td_ack_rep_t rep;
+            td_reply_prep(&rep, sizeof(rep), &msg.hdr);
+            if (!td_sender_is(&info, "tdctl")) { MsgError(rcvid, EPERM); pthread_mutex_unlock(&mtx); continue; }
+            msg.ack.operator_id[TD_ID_LEN - 1] = 0;
+            if (!msg.ack.operator_id[0]) rep.status = EINVAL;
+            else {
+                uint64_t ticks = C.w_ticks, ovr = C.w_overruns, ml = C.w_max_late_ns, me = C.w_max_exec_ns, wl = C.worst_log_ns, wk = C.worst_lock_ns;
+                uint32_t ws = C.worst_state;
+                C.w_start_ns = td_now_ns(); C.w_ticks = C.w_overruns = C.w_max_late_ns = C.w_max_exec_ns = 0;
+                memset(C.w_hist, 0, sizeof(C.w_hist));
+                C.worst_log_ns = C.worst_lock_ns = 0; C.worst_state = 0; C.n_resets++;
+                pthread_mutex_unlock(&mtx);
+                MsgReply(rcvid, EOK, &rep, sizeof(rep));
+                td_log("controller", "loop_stats_reset", "operator=\"%s\" closed_window_ticks=%" PRIu64 " overruns=%" PRIu64
+                       " max_late_us=%" PRIu64 " max_exec_us=%" PRIu64 " worst_log_us=%" PRIu64 " worst_lock_us=%" PRIu64 " worst_state=%s",
+                       msg.ack.operator_id, ticks, ovr, ml / 1000, me / 1000, wl / 1000, wk / 1000, td_state_str(ws));
+                continue;
+            }
             MsgReply(rcvid, EOK, &rep, sizeof(rep));
         } else {
             MsgError(rcvid, ENOSYS);
@@ -717,24 +747,30 @@ int main(int argc, char **argv)
 
     struct timespec next;
     clock_gettime(CLOCK_MONOTONIC, &next);
+    C.w_start_ns = td_now_ns();
     for (;;) {
         next.tv_nsec += (long)C.period_ns;
         while (next.tv_nsec >= 1000000000L) { next.tv_nsec -= 1000000000L; next.tv_sec++; }
         clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL);
         uint64_t deadline = (uint64_t)next.tv_sec * 1000000000ull + (uint64_t)next.tv_nsec;
         uint64_t now = td_now_ns();
+        uint64_t log0 = td_log_ns;
         pthread_mutex_lock(&mtx);
-        C.ticks++;
+        uint64_t lock_ns = td_now_ns() - now;
+        C.ticks++; C.w_ticks++;
         uint64_t late = now > deadline ? now - deadline : 0;
         if (late > C.max_late_ns) C.max_late_ns = late;
+        if (late > C.w_max_late_ns) C.w_max_late_ns = late;
         static const uint64_t edges[7] = { 50000, 100000, 250000, 500000, 1000000, 2000000, 5000000 };
         int b = 0;
         while (b < 7 && late >= edges[b]) b++;
-        C.late_hist[b]++;
+        C.late_hist[b]++; C.w_hist[b]++;
+        uint32_t st0 = SM.state;
         tick(now);
-        uint64_t exec = td_now_ns() - now;
+        uint64_t end = td_now_ns(), exec = end - now;
         if (exec > C.max_exec_ns) C.max_exec_ns = exec;
-        if (td_now_ns() > deadline + C.period_ns) C.overruns++;      /* tick finished after the next deadline */
+        if (exec > C.w_max_exec_ns) { C.w_max_exec_ns = exec; C.worst_log_ns = td_log_ns - log0; C.worst_lock_ns = lock_ns; C.worst_state = st0; }
+        if (end > deadline + C.period_ns) { C.overruns++; C.w_overruns++; }  /* tick finished after the next deadline */
         pthread_mutex_unlock(&mtx);
     }
 }
