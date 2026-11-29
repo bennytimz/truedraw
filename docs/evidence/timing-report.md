@@ -1,0 +1,54 @@
+# Timing report: controller loop, baseline vs AI-gateway CPU load
+
+> **Environment: QEMU 8.2.2 with KVM on a laptop (i5-1155G7, 8 GB, Windows 11 + WSL2, Linux 6.6), guest 2 vCPU / 1 GB, QNX 8.0.0 x86_64.** Every number below is the behaviour of *that* emulated environment. None is a hard-real-time guarantee or a statement about physical hardware.
+
+## What is measured
+
+- **Controller loop:** SCHED_FIFO priority 20, 20 ms period, `clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME)` against absolute deadlines.
+- **Lateness** is wake-up time minus deadline, sorted into 8 buckets. **Overrun:** the loop missed a whole period.
+- **Target clock tick: 1 ms** (`pidin syspage=qtime`: `nsec_inc = 0x000f4240`). Timer expiries are serviced on ticks, so lateness below roughly 1–2 ms mostly reflects where the controller's start time falls relative to the tick. It changes from boot to boot and is **not** a load effect. The meaningful figures are **≥ 2 ms late** and **overruns**.
+- **Window:** one complete preparation (about 17 s, about 870 ticks) of a real order through VERIFY_KIT → … → RELEASED, measured by `tests/target/test_ai.c` (F9).
+- **Load:** the AI gateway (`gateway flood`) runs 2 spinning threads, enough to fill both vCPUs, as `gateway_t`. Modes:
+  - SCHED_RR priority 10 with no budget;
+  - SCHED_SPORADIC: priority 10 with a 20 ms budget every 100 ms, dropping to 5 when the budget is spent.
+- Aggregated by `tools/timing_agg.py`. Raw lines: `runs/2026-11-29_f9_timing_before_prio.txt` and `runs/2026-11-29_f9_timing_after_prio.txt`.
+
+## Results
+
+### Before: Zone A at default priority 10 (4 runs: 3 repeats + `make judge`)
+
+| Load | Windows | Ticks | Overruns (per window) | ≥ 2 ms late | ≥ 5 ms late | Order time | Interlock trips |
+|---|---|---|---|---|---|---|---|
+| none | 4 | 3474 | 0 (0,0,0,0) | 4 (0.12 %) | 1 | 17.31–17.43 s | 0 |
+| RR 10, no budget | 4 | 3624 | **5** (1,4,0,0) | 70 (1.93 %) | 17 | **18.04–18.14 s** | 0 |
+| SPORADIC 20/100 ms | 4 | 3472 | 3 (0,3,0,0) | 57 (1.64 %) | 28 | 17.30–17.45 s | 0 |
+
+### After: Zone A base priority 15, interlock tick 24, journal writer 14 (3 runs)
+
+| Load | Windows | Ticks | Overruns (per window) | ≥ 2 ms late | ≥ 5 ms late | Order time | Interlock trips |
+|---|---|---|---|---|---|---|---|
+| none | 3 | 2599 | 2 (0,2,0) | 9 (0.35 %) | 1 | 17.30–17.34 s | 0 |
+| RR 10, no budget | 3 | 2604 | **0** (0,0,0) | 19 (0.73 %) | 6 | **17.34–17.37 s** | 0 |
+| SPORADIC 20/100 ms | 3 | 2601 | **0** (0,0,0) | 25 (0.96 %) | 5 | 17.32–17.35 s | 0 |
+
+In every window of both tables, all orders were released, no interlock trips occurred, and the safety outcome was unchanged.
+
+## What we learned (and changed)
+
+1. **F9 exposed a priority-design flaw.** The controller loop was SCHED_FIFO 20, but the other Zone A processes, *including the interlock's periodic safety evaluation* (a timer pulse with inherited priority), ran at the default priority 10. That is the same priority the untrusted gateway could hold. Under an RR-10 flood the preparation took about 4 % longer and the loop overran 5 times in 4 windows. The safety outcome never changed, but nothing guaranteed it.
+2. **Fix:**
+   - Zone A services start at base priority 15 (`td_start.sh`, `on -p`).
+   - The interlock's periodic check runs at **24**, above the controller it supervises (`td_tick_timer(..., prio)`).
+   - The journal writer runs at 14.
+   - The gateway stays at priority 10 or below.
+
+   Measured after the fix: **0 overruns in 6 loaded windows**, order time under load equal to baseline (within 0.4 %), and fewer ≥ 2 ms wake-ups under RR load (1.93 % → 0.73 %).
+3. **SCHED_SPORADIC versus RR:** before the fix, sporadic was no better than RR on the tail (≥ 5 ms: 28 against 17). After the fix both are similar. With correct priorities, the budget matters less here because Zone A is above the gateway either way. This is reported as observed, not as an advantage of sporadic scheduling.
+4. **Spikes without any load exist.** One unloaded window after the fix had 2 overruns. Earlier runs saw worst-case lateness from 6 ms to 48 ms, on different runs. These come from the environment, most likely the host scheduling the QEMU vCPU threads under WSL2. That is a hypothesis, not yet shown with a kernel trace.
+
+## Limits
+
+- Few windows: 3 or 4 per mode. These are observations, not statistics; no percentiles are claimed.
+- Lateness is measured by the loop itself (`CLOCK_MONOTONIC` after wake-up). It has not been cross-checked with `tracelogger` yet.
+- The 1 ms tick bounds the resolution. A finer `ClockPeriod` has not been tried.
+- Nested virtualisation: Hyper-V (WSL2), then KVM, then QNX. Host load during the runs was not controlled beyond closing other applications.

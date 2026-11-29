@@ -690,7 +690,7 @@ int main(int argc, char **argv)
     {
         /* explicit, NOT inherited: the writer runs below the control loop (SCHED_OTHER, priority 10) */
         pthread_attr_t ja;
-        struct sched_param jp = { .sched_priority = 10 };
+        struct sched_param jp = { .sched_priority = 14 };   /* above Zone B (<= 10), below the loop (20) */
         pthread_attr_init(&ja);
         pthread_attr_setinheritsched(&ja, PTHREAD_EXPLICIT_SCHED);
         pthread_attr_setschedpolicy(&ja, SCHED_OTHER);

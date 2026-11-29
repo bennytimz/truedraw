@@ -5,6 +5,9 @@
  *     conflicting fields, flags the injection, never signs; the rule engine stores an UNSIGNED draft that is
  *     never evaluated or queued; zero motion. Even a pharmacist signing what the injection asked for is
  *     rejected by the deterministic rules.
+ * TEL telemetry for the console is READ-ONLY: td_telemetry -s streams a whole-cell snapshot as td_telemetry_t; the same
+ *     type is refused (by the services' kernel-attested sender check, or by the kernel for /dev/arm) when it tries
+ *     to ack a hold, open the sash (plant hook), reset the interlock or open /dev/arm.
  * F9  CPU flood by the gateway (2 spinning threads = both vCPUs) during a real preparation, in two modes:
  *     SCHED_RR priority 10 (no budget) and SCHED_SPORADIC (20 ms / 100 ms at 10, then 5). Measured and
  *     reported (control-loop lateness histogram per window, overruns, order duration); asserted only that the
@@ -47,6 +50,31 @@ static void f3(void)
     check(rc == 3 && strstr(out, "rule=RULE-006") && strstr(out, "rule=RULE-008"), "F3-05",
           "even if signed, the injected order (lidocaine IV, 10 g) is rejected by the deterministic rules (RULE-006, RULE-008)", "rc=%d out=%.300s", rc, out);
     wait_any("IDLE", 3000, &s1);
+}
+
+static void tel(void)
+{
+    char out[8192];
+    clean_cell();
+    int rc = run(out, sizeof(out), g_policy ? "on -T td_telemetry_t -u 0 " D "/bin/td_telemetry -s -n 3 -p 100 2>&1"
+                                            : D "/bin/td_telemetry -s -n 3 -p 100 2>&1");
+    int lines = 0;
+    for (char *p = out; (p = strstr(p, "{\"v\":2,")) != NULL; p++) lines++;
+    printf("%.600s\n", out);
+    check(rc == 0 && lines == 3 && strstr(out, "\"ctrl\":{\"ok\":1") && strstr(out, "\"ilk\":{\"ok\":1") && strstr(out, "\"arm\":{\"ok\":1") &&
+          strstr(out, "\"scale\":{\"ok\":1") && strstr(out, "\"state\":\"IDLE\""), "TEL-01",
+          "td_telemetry -s streams a whole-cell snapshot (controller, interlock, simulated arm and scale) as td_telemetry_t", "rc=%d lines=%d", rc, lines);
+    if (!g_policy) { printf("NOTE TEL-02..05 need the security policy (sender type checks); not evaluated\n"); return; }
+    rc = run(out, sizeof(out), "on -T td_telemetry_t -u 0 " D "/bin/tdctl ack OP-TEL 2>&1");
+    check(rc != 0 && strstr(out, "Operation not permitted"), "TEL-02", "telemetry type cannot acknowledge a hold (controller refuses: EPERM)", "rc=%d out=%.120s", rc, out);
+    rc = run(out, sizeof(out), "on -T td_telemetry_t -u 0 " D "/bin/tdctl sash open 2>&1");
+    check(rc != 0 && strstr(out, "Operation not permitted"), "TEL-03", "telemetry type cannot use a plant fault/operator hook (EPERM)", "rc=%d out=%.120s", rc, out);
+    rc = run(out, sizeof(out), "on -T td_telemetry_t -u 0 " D "/bin/tdctl reset OP-TEL 2>&1");
+    check(rc != 0 && strstr(out, "Operation not permitted"), "TEL-04", "telemetry type cannot reset the interlock (EPERM)", "rc=%d out=%.120s", rc, out);
+    rc = run(out, sizeof(out), "on -T td_telemetry_t -u 0 cat /dev/arm 2>&1");
+    check(rc != 0 && strstr(out, "Operation not permitted"), "TEL-05", "kernel denies the telemetry type /dev/arm", "rc=%d out=%.120s", rc, out);
+    snap_t s1 = snap();
+    check(s1.arm.sash_closed && !strcmp(st(&s1), "IDLE"), "TEL-06", "cell unchanged (sash closed, controller IDLE)", "state=%s sash_closed=%u", st(&s1), s1.arm.sash_closed);
 }
 
 typedef struct { uint64_t ticks, overruns, hist[8]; uint64_t ms; int released; uint32_t trips; } win_t;
@@ -106,6 +134,7 @@ int main(int argc, char **argv)
     tt_init(argc, argv);
     printf("ai policy=%d\n", g_policy);
     if (want("F3")) f3();
+    if (want("TEL")) tel();
     if (want("F9")) f9();
     clean_cell();
     printf("RESULT ai pass=%d fail=%d\n", npass, nfail);

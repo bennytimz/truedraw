@@ -1,0 +1,22 @@
+# F9 repeats AFTER the priority fix (Zone A base prio 15, interlock tick 24, journal writer 14). Same environment. 2026-11-29
+## repeat 1
+F9 window=baseline flood=none released=1 order_ms=17297 ticks=865 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,0,499,365,1,0 ilk_trips=0
+F9 window=rr flood=rr released=1 order_ms=17371 ticks=869 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,0,823,36,7,3 ilk_trips=0
+F9 window=sporadic flood=sporadic released=1 order_ms=17320 ticks=866 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,0,805,51,6,4 ilk_trips=0
+RESULT ai pass=3 fail=0
+## repeat 2
+F9 window=baseline flood=none released=1 order_ms=17334 ticks=867 overruns=2 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,0,519,340,7,1 ilk_trips=0
+F9 window=rr flood=rr released=1 order_ms=17337 ticks=867 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,0,840,23,2,2 ilk_trips=0
+F9 window=sporadic flood=sporadic released=1 order_ms=17334 ticks=867 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,0,805,51,11,0 ilk_trips=0
+RESULT ai pass=3 fail=0
+## repeat 3
+F9 window=baseline flood=none released=1 order_ms=17338 ticks=867 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,0,502,365,0,0 ilk_trips=0
+F9 window=rr flood=rr released=1 order_ms=17352 ticks=868 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,0,833,30,4,1 ilk_trips=0
+F9 window=sporadic flood=sporadic released=1 order_ms=17346 ticks=868 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,0,850,14,3,1 ilk_trips=0
+RESULT ai pass=3 fail=0
+
+RESULT phase_c pass=18 fail=0
+RESULT phase_d pass=27 fail=0
+RESULT phase_e pass=50 fail=0
+RESULT phase_f pass=11 fail=0
+RESULT ai pass=14 fail=0

@@ -234,3 +234,25 @@ Append-only. One entry per gate: files changed, commands run, target used, test 
 - **Robustness fix (found by the Phase F run):** a single plant-read IPC timeout (30 ms) made the interlock read "kit unreadable", trip, and SAFE_STOP a good order. That was fail-safe but brittle. The interlock now reuses the last *good* plant reading only if it is at most 200 ms old (engineering limit, counted as `plant_read_reuse`); older means unreadable, which trips. A read that returns a bad value is never smoothed over.
 - **Full suite (baked secure image):** C 18/0, D 27/0, E 50/0, F 11/0, AI 8/0. Evidence: `runs/2026-11-29_full_suite_f1_f9.txt`.
 - **Open:** the same run that hit the trip also showed 48 ms worst-case lateness, against 6 ms in the next run. The cause is unknown; host/VM scheduling under WSL2 is a candidate.
+
+## 2026-11-29 — `make judge` from a clean clone ✅; telemetry read-only type ✅; priority fix from F9 ✅
+
+- **`make judge`** (`tools/judge.sh`, `tools/scorecard.py`) was run from a fresh `git clone` into an empty directory:
+  - steps: host tests (7 suites) → build → bake the secure image → boot → C/D/E/F/AI on target → power cut 15/15 → replay → scorecard;
+  - result: **F1–F9, CORE and POWER all PASS, 129 checks, exit 0**;
+  - evidence: `runs/2026-11-29_judge_clean_clone.txt`.
+- **Image licence position.** No built image is published; judges build from source with their own QNX licence. Redistribution terms are **not yet verified** by the founder.
+- **Telemetry stream:**
+  - `td_telemetry -s` emits a whole-cell JSON snapshot per period (controller, interlock, simulated arm and scale).
+  - New policy type `td_telemetry_t`: reaches status queries only.
+  - TEL-01..06: it streams, but cannot ack, use plant hooks, reset the interlock or open `/dev/arm` (EPERM). The cell is unchanged.
+- **Supervisor swappable:** `TD_SUPERVISOR=slm|none` in `td_start.sh`, which is the only place the controller is launched. HAM is not installed in this SDP.
+- **Priority fix found by F9 measurement.** The interlock's periodic check and the other Zone A services ran at priority 10, the same as the untrusted gateway.
+  - Now Zone A runs at 15, the interlock tick at 24 and the journal writer at 14.
+  - Under gateway load: overruns 5 → 0, and order time back to baseline. Full tables in `timing-report.md`.
+- **Full suite after the fix (baked secure image):** C 18/0, D 27/0, E 50/0, F 11/0, AI 14/0.
+- New docs:
+  - `README.md` (evidence-first, "Bugs our safety tests caught");
+  - `docs/safety/safety-case.md` (one page);
+  - `docs/evidence/timing-report.md`;
+  - `docs/codelab/README.md` (steps 1–4; step 5, tracing, pending).

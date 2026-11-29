@@ -431,7 +431,7 @@ static void f6(void)
     rc = submit_normal("ORD-F6-NEXT");
     int rel = clean && wait_any("RELEASED", 60000, &s3);
     snprintf(d, sizeof(d), "%s", "after recovery (operator reset, syringe removed) the next order is released normally");
-    check(rc == 0 && rel, "F6-08", d, "rc=%d state=%s controller_ticks=%" PRIu64 " overruns=%" PRIu64 " (journal fsync runs in the loop)",
+    check(rc == 0 && rel, "F6-08", d, "rc=%d state=%s controller_ticks=%" PRIu64 " overruns=%" PRIu64 "",
           rc, st(&s3), (uint64_t)s3.ctrl.n_ticks, (uint64_t)s3.ctrl.n_overruns);
     wait_any("IDLE", 3000, &s3);
 }

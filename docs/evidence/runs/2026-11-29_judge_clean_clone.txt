@@ -1,0 +1,49 @@
+# make judge from a CLEAN CLONE (git clone of commit 3122e2c into an empty directory), 2026-11-29.
+# Host i5-1155G7 / 8 GB / WSL2 (Linux 6.6.87.2), QEMU 8.2.2 + KVM, 2 vCPU, 1 GB; QNX SDP 8.0 (own licence).
+== KVM: available
+== host: Linux 6.6.87.2-microsoft-standard-WSL2 x86_64; QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18); QNX_TARGET=/home/oluwa/qnx800/target/qnx; commit 3122e2c
+== 1/6 host unit tests
+RESULT test_td_ipc pass=21 fail=0
+RESULT test_rules pass=73 fail=0
+RESULT test_sm pass=106 fail=0
+RESULT test_interlock pass=42 fail=0
+RESULT test_journal pass=13 fail=0
+RESULT test_grav pass=16 fail=0
+RESULT test_rxparse pass=14 fail=0
+== 2/6 build + bake secure image
+== 3/6 boot QEMU
+== 4/6 on-target tests (secure image)
+RESULT phase_c pass=18 fail=0
+RESULT phase_d pass=27 fail=0
+RESULT phase_e pass=50 fail=0
+RESULT phase_f pass=11 fail=0
+RESULT ai pass=8 fail=0
+== 5/6 power-cut test
+RESULT power_cut pass=15 fail=0
+== 6/6 replay + certificates
+journal records=131 chain_ok=True bad_at=0 orders=15 certificates=7
+
+TrueDraw judge scorecard (generated from on-target test output)
+
+ID     Result      Checks  What
+F1     PASS        8/8     Lidocaine Test: IV ceftriaxone + lidocaine blocked before any motion
+F2     PASS        2/2     Ten-fold dose blocked, zero actuator commands
+F3     PASS        5/5     Prompt-injected prescription contained (draft only, never signed)
+F4     PASS       12/12    Compromised AI gateway denied /dev/arm by the QNX security policy (EPERM)
+F5     PASS        7/7     Stuck plunger -> SAFE_STOP, permit revoked, quarantine
+F6     PASS        9/9     Controller crash mid-draw -> SLM restart -> journal reconcile -> QUARANTINE
+F7     PASS       14/14    Scale dropout / drift -> SAFE_STOP / QUARANTINE
+F8     PASS        7/7     Sash opens during motion -> interlock trip
+F9     PASS        3/3     CPU flood on the gateway: measured, cell stays safe
+CORE   PASS       47/47    Resource managers, IPC contract, state machine, permits, rules, gravimetric cross-check, journal
+POWER  PASS       15/15    Power cut (QEMU SIGKILL) mid-preparation -> boot into QUARANTINE
+
+OVERALL: PASS  (129 checks parsed)
+
+# F9 and timing lines from build/judge/target.txt
+PASS G-21 control loop with journal writes OFF the loop (writer thread): timing since controller start period_ms=20 ticks=2743 overruns=0 max_late_us=1195 max_exec_us=10589 hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=1,35,1158,1452,96,1,0,0 journal_records=75 queue_max=2 journal_errors=0
+F9 window=baseline flood=none released=1 order_ms=17429 ticks=872 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,9,189,311,8,355,0,0 ilk_trips=0
+F9 window=rr flood=rr released=1 order_ms=18091 ticks=906 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,0,0,889,15,2 ilk_trips=0
+F9 flood mode=rr threads=2/2 seconds=40 priority=10 (no budget)
+F9 window=sporadic flood=sporadic released=1 order_ms=17297 ticks=865 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,0,0,860,4,1 ilk_trips=0
+F9 flood mode=sporadic threads=2/2 seconds=40 priority=10 low_priority=5 budget_ms=20 period_ms=100

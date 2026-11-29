@@ -12,6 +12,8 @@
  * - An approved order can be armed for once: DISARM consumes the approval.
  */
 #include <errno.h>
+#include <sched.h>
+#include <pthread.h>
 #include <fcntl.h>
 #include <inttypes.h>
 #include <stdio.h>
@@ -205,12 +207,13 @@ static void supervise(void)
 
 int main(int argc, char **argv)
 {
-    int c;
-    while ((c = getopt(argc, argv, "d:t:")) != -1) {
+    int c, tick_prio = 24;   /* safety monitor's periodic check: ABOVE the controller (FIFO 20) and far above Zone B (<= 10) */
+    while ((c = getopt(argc, argv, "d:t:P:")) != -1) {
         switch (c) {
         case 'd': snprintf(today, sizeof(today), "%s", optarg); break;   /* YYYY-MM for expiry checks */
         case 't': tolerance_ppm = atoi(optarg); break;
-        default: fprintf(stderr, "usage: %s [-d YYYY-MM] [-t tolerance_ppm]\n", argv[0]); return EXIT_FAILURE;
+        case 'P': tick_prio = atoi(optarg); break;
+        default: fprintf(stderr, "usage: %s [-d YYYY-MM] [-t tolerance_ppm] [-P tick_priority]\n", argv[0]); return EXIT_FAILURE;
         }
     }
     if (!today[0]) {
@@ -222,11 +225,12 @@ int main(int argc, char **argv)
     td_ilk_init(&K);
     name_attach_t *att = name_attach(NULL, TD_ILK_NAME, 0);
     if (!att) { perror("interlock: name_attach"); return EXIT_FAILURE; }
-    if (td_tick_timer(att->chid, TICK_NS) == -1) { perror("interlock: timer"); return EXIT_FAILURE; }
+    if (td_tick_timer(att->chid, TICK_NS, tick_prio) == -1) { perror("interlock: timer"); return EXIT_FAILURE; }
     td_identity_init("interlock");
-    td_log("interlock", "start", "state=%s tick_ms=%llu max_hb_ms=%llu max_scale_age_ms=%llu permit_ttl_ms=%llu today=%s tolerance_ppm=%d max_force_mn=%d",
+    int base_prio = 0; { struct sched_param bp; int pol; if (pthread_getschedparam(pthread_self(), &pol, &bp) == 0) base_prio = bp.sched_priority; }
+    td_log("interlock", "start", "state=%s tick_ms=%llu max_hb_ms=%llu max_scale_age_ms=%llu permit_ttl_ms=%llu today=%s tolerance_ppm=%d max_force_mn=%d tick_prio=%d base_prio=%d",
            td_ilk_state_str(K.state), TICK_NS / MS, LIM.max_hb_age_ns / MS, LIM.max_scale_age_ns / MS,
-           LIM.permit_ttl_ns / MS, today, tolerance_ppm, LIM.max_force_mn);
+           LIM.permit_ttl_ns / MS, today, tolerance_ppm, LIM.max_force_mn, tick_prio, base_prio);
 
     for (;;) {
         rx_buf_t msg;

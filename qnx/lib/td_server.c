@@ -163,12 +163,12 @@ const char *td_sender_desc(const struct _msg_info *info, char *buf, size_t n)
     return buf;
 }
 
-int td_tick_timer(int chid, uint64_t period_ns)
+int td_tick_timer(int chid, uint64_t period_ns, int prio)
 {
     int coid = ConnectAttach(0, 0, chid, _NTO_SIDE_CHANNEL, 0);
     if (coid == -1) return -1;
     struct sigevent ev;
-    SIGEV_PULSE_INIT(&ev, coid, SIGEV_PULSE_PRIO_INHERIT, TD_PULSE_TICK, 0);
+    SIGEV_PULSE_INIT(&ev, coid, prio > 0 ? prio : SIGEV_PULSE_PRIO_INHERIT, TD_PULSE_TICK, 0);
     timer_t tid;
     if (timer_create(CLOCK_MONOTONIC, &ev, &tid) == -1) return -1;
     struct itimerspec its;

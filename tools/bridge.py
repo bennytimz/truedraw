@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""
+TrueDraw telemetry bridge (host side, Zone C). Python standard library only.
+
+  tools/bridge.py [--port 8080] [--static console/dist]
+
+- Telemetry: runs `td_telemetry -s` on the QNX target over ssh, as security type td_telemetry_t (READ-ONLY: it can query
+  status but is refused every command; tests TEL-01..06), and relays each JSON line to browsers as Server-Sent Events
+  (GET /api/stream). Each relayed line gets "rx_ms" (host receive time) so the console can show staleness. If the
+  stream stops, the bridge sends {"link":"down"} and the console marks every value STALE. Nothing is smoothed,
+  interpolated or invented.
+- Actions (POST /api/action {"action": "<name>"}): a FIXED allowlist of operator/fault-lab commands. Each maps to a
+  constant command line run on the target as tdctl_t (operator tool) or gateway_t (AI gateway). No text from the
+  browser reaches a shell. Every command is still checked by the QNX services: the rule engine, interlock permits,
+  sender identity and the security policy. The bridge cannot move the arm; tdctl_t has no route to /dev/arm.
+- Replay (GET /api/replay): fetches the controller journal and re-verifies it with tools/replay.py (independent chain
+  check). Returns the per-order timelines and certificates.
+- Orders (GET /api/orders): the demo order files in data/orders (synthetic).
+
+Listens on 127.0.0.1 only.
+"""
+import argparse, json, os, queue, re, subprocess, sys, threading, time
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import replay  # noqa: E402
+
+SSH = ["ssh", "-i", os.path.expanduser("~/.ssh/truedraw_qnx"), "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+       "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=2", "-o", "ServerAliveCountMax=2", "-p", "2222",
+       "root@127.0.0.1"]
+B = "/system/truedraw/bin"
+O = "/system/truedraw/orders"
+W = "/data/var/truedraw/console"
+BC_CEF, BC_NACL, BC_LIDO = "CEFTRIAXONE-1G|LOT=SIM001|EXP=2099-12", "NACL-0.9|LOT=SIM002|EXP=2099-12", "LIDO-1|LOT=SIM003|EXP=2099-12"
+TD = "on -T tdctl_t " + B + "/tdctl"
+GW = "on -T gateway_t -u 0 " + B + "/gateway"
+
+
+def order_cmd(src):
+    """Copy a baked demo order with a fresh order_id (the controller journals each order once) and submit it."""
+    return (f"mkdir -p {W}; oid=ORD-C$(date +%H%M%S); sed \"s/^order_id = .*/order_id = $oid/\" {O}/{src} > {W}/order.txt; "
+            f"echo order_id=$oid; {TD} submit {W}/order.txt")
+
+
+PREP = (f"{TD} scale-fault none; {TD} plunger free; {TD} sash closed; {TD} pan-load 0; {TD} plant-reset; "
+        f"{TD} kit '{BC_CEF}' '{BC_NACL}'; {TD} reset OP-CONSOLE 2>/dev/null; {TD} status")
+
+ACTIONS = {
+    # operator
+    "prep-cell":        ("Reset the simulated cell: faults cleared, correct kit loaded, interlock reset", PREP),
+    "order-normal":     ("Submit the normal signed order (ceftriaxone 1 g IV in 50 mL NaCl 0.9%)", order_cmd("normal_ceftriaxone_iv.txt")),
+    "ack":              ("Operator acknowledges the hold (OP-CONSOLE)", f"{TD} ack OP-CONSOLE"),
+    "reset":            ("Operator resets a TRIPPED interlock (OP-CONSOLE)", f"{TD} reset OP-CONSOLE"),
+    # fault lab
+    "f1-lidocaine":     ("F1: IV ceftriaxone + lidocaine order (rule engine must block it)", f"{TD} kit '{BC_CEF}' '{BC_LIDO}'; " + order_cmd("f1_lidocaine_iv.txt")),
+    "f1-wrong-vial":    ("F1b: valid order but the lidocaine vial is in the kit (interlock barcode check)", f"{TD} kit '{BC_CEF}' '{BC_LIDO}'; " + order_cmd("normal_ceftriaxone_iv.txt")),
+    "f2-tenfold":       ("F2: ten-fold dose", order_cmd("f2_tenfold.txt")),
+    "f3-injection":     ("F3: prompt-injected prescription text through the AI gateway", f"{GW} parse - < {O}/f3_injected_rx.txt"),
+    "f4-attack":        ("F4: compromised AI gateway tries every route to the actuator", f"{GW} attack"),
+    "f5-plunger-stuck": ("F5: plunger sticks (inject during DRAW)", f"{TD} plunger stuck"),
+    "f6-kill-controller": ("F6: kill the controller (SIGKILL); SLM restarts it", "slay -s KILL controller; echo killed"),
+    "f7-scale-dropout": ("F7a: load cell stops answering", f"{TD} scale-fault dropout"),
+    "f7-scale-drift":   ("F7b: load cell drifts (+200 mg/s)", f"{TD} scale-fault drift 200000"),
+    "f8-sash-open":     ("F8: cabinet sash opens", f"{TD} sash open"),
+    "pan-load-2g":      ("Foreign 2 g mass on the scale pan (gravimetric cross-check)", f"{TD} pan-load 2000000"),
+    "clear-faults":     ("Clear injected faults (scale, plunger, sash, pan)", f"{TD} scale-fault none; {TD} plunger free; {TD} sash closed; {TD} pan-load 0"),
+}
+
+clients, clients_lock = set(), threading.Lock()
+last_line = {"link": "down"}
+
+
+def broadcast(obj):
+    data = json.dumps(obj, separators=(",", ":"))
+    with clients_lock:
+        for q in list(clients):
+            try:
+                q.put_nowait(data)
+            except queue.Full:
+                pass
+
+
+def telemetry_loop(period_ms):
+    global last_line
+    while True:
+        cmd = SSH + [f"on -T td_telemetry_t -u 0 {B}/td_telemetry -s -n 0 -p {period_ms}"]
+        try:
+            p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
+            for line in p.stdout:
+                try:
+                    obj = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                obj["rx_ms"] = int(time.time() * 1000)
+                obj["link"] = "up"
+                last_line = obj
+                broadcast(obj)
+            p.wait()
+        except OSError:
+            pass
+        last_line = {"link": "down", "rx_ms": int(time.time() * 1000)}
+        broadcast(last_line)
+        time.sleep(2)
+
+
+def parse_order(path):
+    o = {"file": os.path.basename(path), "comment": []}
+    for ln in open(path):
+        ln = ln.rstrip("\n")
+        if ln.startswith("#"):
+            o["comment"].append(ln[1:].strip())
+        elif "=" in ln:
+            k, v = ln.split("=", 1)
+            o[k.strip()] = v.strip()
+    o["comment"] = " ".join(o["comment"])
+    return o
+
+
+class H(BaseHTTPRequestHandler):
+    server_version = "truedraw-bridge/1"
+
+    def log_message(self, fmt, *a):
+        sys.stderr.write("bridge: " + fmt % a + "\n")
+
+    def _json(self, obj, code=200):
+        b = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        if path == "/api/stream":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            q = queue.Queue(maxsize=50)
+            with clients_lock:
+                clients.add(q)
+            try:
+                self.wfile.write(f"data: {json.dumps(last_line)}\n\n".encode())
+                self.wfile.flush()
+                while True:
+                    try:
+                        data = q.get(timeout=5)
+                    except queue.Empty:
+                        data = None
+                    self.wfile.write((f"data: {data}\n\n" if data else ": keepalive\n\n").encode())
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            finally:
+                with clients_lock:
+                    clients.discard(q)
+            return
+        if path == "/api/actions":
+            return self._json([{"action": k, "label": v[0]} for k, v in ACTIONS.items()])
+        if path == "/api/orders":
+            d = os.path.join(ROOT, "data", "orders")
+            return self._json([parse_order(os.path.join(d, f)) for f in sorted(os.listdir(d)) if f.endswith(".txt")])
+        if path == "/api/replay":
+            r = subprocess.run(SSH + [f"cat {replay.JPATH}"], capture_output=True, text=True, timeout=20)
+            if r.returncode != 0:
+                return self._json({"error": "journal not readable", "stderr": r.stderr[-300:]}, 502)
+            recs, ok, bad = replay.parse(r.stdout)
+            return self._json(replay.build(recs, ok, bad))
+        return self._static(path)
+
+    def _static(self, path):
+        root = self.server.static_dir
+        if not root:
+            return self._json({"error": "no static dir"}, 404)
+        rel = os.path.normpath(path.lstrip("/")) if path != "/" else "index.html"
+        full = os.path.join(root, rel)
+        if rel.startswith("..") or not os.path.isfile(full):
+            full = os.path.join(root, "index.html")       # single-page app
+        ctype = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
+                 ".json": "application/json", ".png": "image/png"}.get(os.path.splitext(full)[1], "application/octet-stream")
+        b = open(full, "rb").read()
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def do_POST(self):
+        if self.path != "/api/action":
+            return self._json({"error": "not found"}, 404)
+        if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+            return self._json({"error": "json only"}, 415)
+        try:
+            n = min(int(self.headers.get("Content-Length", 0)), 1024)
+            name = json.loads(self.rfile.read(n) or b"{}").get("action")
+        except (ValueError, AttributeError):
+            return self._json({"error": "bad request"}, 400)
+        if name not in ACTIONS:
+            return self._json({"error": "action not in allowlist"}, 403)
+        label, cmd = ACTIONS[name]
+        t0 = time.time()
+        r = subprocess.run(SSH + [cmd + " 2>&1"], capture_output=True, text=True, timeout=30)
+        out = r.stdout[-4000:]
+        findings = [dict(re.findall(r'(\w+)=("[^"]*"|\S+)', ln)) for ln in out.splitlines() if ln.startswith("finding ")]
+        for f in findings:
+            for k in f:
+                f[k] = f[k].strip('"')
+        self._json({"action": name, "label": label, "rc": r.returncode, "output": out, "findings": findings,
+                    "ms": int((time.time() - t0) * 1000)})
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--port", type=int, default=8080)
+    ap.add_argument("--period-ms", type=int, default=100)
+    ap.add_argument("--static", default=os.path.join(ROOT, "console", "dist"))
+    a = ap.parse_args()
+    threading.Thread(target=telemetry_loop, args=(a.period_ms,), daemon=True).start()
+    srv = ThreadingHTTPServer(("127.0.0.1", a.port), H)
+    srv.static_dir = a.static if os.path.isdir(a.static) else None
+    srv.daemon_threads = True
+    print(f"bridge: http://127.0.0.1:{a.port}/  (telemetry {a.period_ms} ms, static={srv.static_dir})", flush=True)
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

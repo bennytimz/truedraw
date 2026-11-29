@@ -51,7 +51,9 @@ int td_sender_is(const struct _msg_info *info, const char *names);
 const char *td_sender_desc(const struct _msg_info *info, char *buf, size_t n);
 
 /* Periodic pulse on chid every period_ns (CLOCK_MONOTONIC). Returns timer id or -1. */
-int td_tick_timer(int chid, uint64_t period_ns);
+/* Periodic pulse on chid. prio > 0: the pulse (and so the receiving thread) runs at that priority;
+ * prio <= 0: inherit the creating thread's priority. */
+int td_tick_timer(int chid, uint64_t period_ns, int prio);
 
 /* Structured log line: "<src> t_ns=<monotonic> ev=<ev> <fmt...>" to stdout, flushed. */
 void td_log(const char *src, const char *ev, const char *fmt, ...) __attribute__((format(printf, 3, 4)));

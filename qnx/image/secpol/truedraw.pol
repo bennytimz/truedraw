@@ -34,6 +34,7 @@ type gateway_t;
 type tdctl_t;
 type td_test_t;
 type td_supervisor_t;
+type td_telemetry_t;
 
 # ---------------- Zone A ----------------
 
@@ -82,18 +83,23 @@ allow gateway_t self:ability { prot_exec map_fixed channel_connect:rules_t };
 # from the plant. NO /dev/arm: motion only ever goes through the controller with an interlock permit.
 allow tdctl_t self:ability { prot_exec map_fixed channel_connect:devb_t,plant_t,rules_t,interlock_t,controller_t };
 
+# Telemetry for the console bridge (td_telemetry -s): READ-ONLY by construction. It reaches only the status
+# queries of the controller, interlock, plant and /dev/scale. None of those services accepts a command (ack, reset,
+# submit, fault hook) from td_telemetry_t, and it has no channel to /dev/arm or the rule engine.
+allow td_telemetry_t self:ability { prot_exec map_fixed channel_connect:plant_t,scale_resmgr_t,interlock_t,controller_t };
+
 # On-target test harness: observes every Zone A service, launches the operator tool and the gateway with their own types.
 allow td_test_t self:ability {
     spawn fork prot_exec map_fixed
     channel_connect:devb_t,pipe_t,plant_t,scale_resmgr_t,interlock_t,rules_t,arm_resmgr_t,controller_t
-    settypeid:tdctl_t,gateway_t
+    settypeid:tdctl_t,gateway_t,td_telemetry_t
 };
 
 # Root login over ssh (user_root_t, assigned by pam_secpol) starts the cell with td_start.sh.
 # It may start each TrueDraw type but has NO channel_connect to /dev/arm or /dev/scale:
 # even an interactive root shell has no route to the actuator.
 allow user_root_t self:ability {
-    settypeid:plant_t,scale_resmgr_t,arm_resmgr_t,interlock_t,rules_t,controller_t,tdctl_t,gateway_t,td_test_t,td_supervisor_t
+    settypeid:plant_t,scale_resmgr_t,arm_resmgr_t,interlock_t,rules_t,controller_t,tdctl_t,gateway_t,td_test_t,td_supervisor_t,td_telemetry_t
 };
 
 # Ownership and permissions applied when the drivers call secpol_resmgr_attach() (uid layer, in addition to types).

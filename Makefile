@@ -44,7 +44,7 @@ $(QB)/plant: qnx/plant/plant.c $(SHARED) $(QNXLIB) $(HDRS) | $(QB)
 	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^) -lsecpol
 $(QB)/scale_resmgr: qnx/drivers/scale/scale_resmgr.c $(SHARED) $(QNXLIB) | $(QB)
 	$(QCC) $(QCFLAGS) $(INC) -o $@ $^ -lsecpol
-$(QB)/td_telemetry: qnx/tools/td_telemetry.c $(SHARED) $(QNXLIB) | $(QB)
+$(QB)/td_telemetry: qnx/tools/td_telemetry.c $(SHARED) $(QNXLIB) core/td_interlock.c core/td_sm.c | $(QB)
 	$(QCC) $(QCFLAGS) $(INC) -o $@ $^ -lsecpol
 $(QB)/cpuprobe: qnx/tools/cpuprobe.c | $(QB)
 	$(QCC) $(QCFLAGS) -o $@ $^ -lsecpol
