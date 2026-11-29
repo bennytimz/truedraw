@@ -1,0 +1,21 @@
+plant t_ns=1081360656173 ev=start name=truedraw_plant chid=1 noise_ug=2000 ipc_version=1
+plant t_ns=1081758912997 ev=set_fault fault=0 drift_ug_per_s=0
+plant t_ns=1081760815239 ev=set_load load_ug=25000000
+plant t_ns=1081781030026 ev=reject type=0x1001 len=16 reason="unsupported protocol version"
+plant t_ns=1081783225220 ev=reject type=0x1001 len=16 reason="length mismatch"
+plant t_ns=1081785637082 ev=reject type=0x107f len=16 reason="unexpected message type"
+plant t_ns=1081786570554 ev=reject type=0x1001 len=16 reason="reserved field not zero"
+plant t_ns=1081787476597 ev=reject type=0x1001 len=8 reason="message too short"
+plant t_ns=1081788340107 ev=set_fault fault=1 drift_ug_per_s=0
+plant t_ns=1081889812530 ev=unblock rcvid=4614782247466172417
+plant t_ns=1081941731504 ev=unblock rcvid=4615063722442883074
+plant t_ns=1081995666620 ev=unblock rcvid=4615345197419593730
+plant t_ns=1082048121300 ev=unblock rcvid=4615626672396304386
+plant t_ns=1082050145911 ev=set_fault fault=0 drift_ug_per_s=0
+plant t_ns=1082051605480 ev=set_fault fault=2 drift_ug_per_s=1000000
+plant t_ns=1082553921113 ev=set_fault fault=0 drift_ug_per_s=0
+plant t_ns=1082554638039 ev=set_load load_ug=0
+scale t_ns=1081556905893 ev=start path=/dev/scale timeout_ms=50 secpol_perms_set=0 api_version=1
+scale t_ns=1081942039862 ev=read_fail seq=4 errno=260 (Connection timed out) consecutive=1
+scale t_ns=1081995765376 ev=read_fail seq=5 errno=260 (Connection timed out) consecutive=2
+scale t_ns=1082048282252 ev=read_fail seq=6 errno=260 (Connection timed out) consecutive=3
