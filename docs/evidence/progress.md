@@ -289,3 +289,7 @@ Append-only. One entry per gate: files changed, commands run, target used, test 
   - New on-target test `test_ilk_loss` (ILK-00..05; it runs last, then `td_start.sh restart`): plunger stopped ≤ 69 ms, no further motion, QUARANTINE after ack.
   - It was not re-run against the old controller.
 - **Full suite (baked secure image):** host 7 suites; target C 18/0, D 27/0, E 50/0, F 11/0, AI 14/0, ILK 6/0 (`runs/2026-11-29_full_suite_ilk.txt`).
+
+## 2026-11-29 — Final clean-clone `make judge` ✅
+
+- A fresh clone of 271666e gives **OVERALL PASS, 141 checks**: F1–F9, CORE, ILK and POWER all pass, and the journal chain verifies (147 records). Evidence: `runs/2026-11-29_judge_clean_clone_final.txt`.
