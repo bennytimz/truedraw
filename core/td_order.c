@@ -41,6 +41,17 @@ uint32_t td_population_from_str(const char *s)
     return TD_POP_UNKNOWN;
 }
 
+const char *td_tri_str(uint32_t t)
+{
+    switch (t) { case TD_TRI_NO: return "no"; case TD_TRI_YES: return "yes"; default: return "unknown"; }
+}
+static uint32_t tri_from_str(const char *s)
+{
+    if (!strcmp(s, "yes")) return TD_TRI_YES;
+    if (!strcmp(s, "no")) return TD_TRI_NO;
+    return TD_TRI_UNKNOWN;
+}
+
 static int parse_i32(const char *s, int32_t *out)
 {
     char *end;
@@ -60,11 +71,16 @@ static char *trim(char *s)
     return s;
 }
 
-enum { K_ORDER_ID, K_PATIENT, K_POP, K_ROUTE, K_PRODUCT, K_DILUENT, K_DOSE, K_VOL, K_APPROVED, K_N };
+enum { K_ORDER_ID, K_PATIENT, K_POP, K_ROUTE, K_PRODUCT, K_DILUENT, K_DOSE, K_VOL, K_APPROVED,
+       K_WEIGHT, K_AGE, K_PREM, K_GA, K_BILI, K_CA, K_N };
 static const char *const keys[K_N] = {
     "order_id", "patient_ref", "population", "route", "product_id", "diluent_id",
-    "dose_mg", "final_volume_ul", "approved_by"
+    "dose_mg", "final_volume_ul", "approved_by",
+    "weight_g", "age_days", "premature", "gestational_age_weeks", "hyperbilirubinemic", "requires_calcium_iv"
 };
+/* Keys every order must have; the rest are optional here and required by the rules where relevant. */
+#define REQUIRED_KEYS ((1u << K_ORDER_ID) | (1u << K_PATIENT) | (1u << K_POP) | (1u << K_ROUTE) | (1u << K_PRODUCT) | \
+                       (1u << K_DILUENT) | (1u << K_DOSE) | (1u << K_VOL))
 
 int td_order_parse(const char *text, td_order_t *o, const char **err)
 {
@@ -72,6 +88,7 @@ int td_order_parse(const char *text, td_order_t *o, const char **err)
     unsigned seen = 0;
     const char *e = NULL;
     memset(o, 0, sizeof(*o));
+    o->age_days = TD_AGE_UNKNOWN;
     if (td_strlcpy(buf, text, sizeof(buf)) != 0) { *err = "order text too long"; return -1; }
 
     char *save = NULL;
@@ -98,13 +115,22 @@ int td_order_parse(const char *text, td_order_t *o, const char **err)
         case K_ROUTE: o->route = td_route_from_str(v); if (!o->route) e = "unknown route"; break;
         case K_DOSE:  if (parse_i32(v, &o->dose_mg)) e = "dose_mg is not an integer"; break;
         case K_VOL:   if (parse_i32(v, &o->final_volume_ul)) e = "final_volume_ul is not an integer"; break;
+        case K_WEIGHT: if (parse_i32(v, &o->weight_g) || o->weight_g <= 0) e = "weight_g must be a positive integer"; break;
+        case K_AGE:    if (parse_i32(v, &o->age_days) || o->age_days < 0) e = "age_days must be a non-negative integer"; break;
+        case K_GA:     if (parse_i32(v, &o->gestational_age_weeks) || o->gestational_age_weeks <= 0) e = "gestational_age_weeks must be a positive integer"; break;
+        case K_PREM: case K_BILI: case K_CA: {
+            uint32_t t = tri_from_str(v);
+            if (!t) { e = "expected yes or no"; break; }
+            if (ki == K_PREM) o->premature = t; else if (ki == K_BILI) o->hyperbilirubinemic = t; else o->requires_calcium_iv = t;
+            break;
+        }
         }
         if (rc) { *err = "value too long"; return -1; }
         if (e) { *err = e; return -1; }
     }
     /* approved_by is optional at parse time: an unapproved order is a valid draft that the
      * rule engine must reject (RULE-001), so the pharmacist gate is tested, not assumed. */
-    unsigned required = (1u << K_N) - 1u - (1u << K_APPROVED);
+    unsigned required = REQUIRED_KEYS;
     if ((seen & required) != required) { *err = "missing required key"; return -1; }
     *err = NULL;
     return 0;
@@ -126,6 +152,8 @@ uint64_t td_order_hash(const td_order_t *o)
                    (unsigned char)(_v >> 16), (unsigned char)(_v >> 24) }; h = fnv(h, _b, 4); h = fnv(h, &sep, 1); } while (0)
     HS(o->order_id); HS(o->patient_ref); HI(o->population); HI(o->route);
     HS(o->product_id); HS(o->diluent_id); HI(o->dose_mg); HI(o->final_volume_ul); HS(o->approved_by);
+    HI(o->weight_g); HI(o->age_days); HI(o->premature); HI(o->gestational_age_weeks); HI(o->hyperbilirubinemic);
+    HI(o->requires_calcium_iv);
 #undef HS
 #undef HI
     return h;

@@ -48,6 +48,7 @@ static struct {
     td_order_t order;
     td_rule_result_t res;
     int32_t  recon_ul;
+    int32_t  vial_mg;
     td_permit_t permit;
     /* step sequencing */
     int      step;
@@ -226,6 +227,7 @@ static void tick(uint64_t now)
                 C.order = rep.order;
                 C.res = rep.result;
                 C.recon_ul = rep.recon_volume_ul;
+                C.vial_mg = rep.vial_strength_mg;
                 memset(&C.permit, 0, sizeof(C.permit));
                 go(TD_ST_ORDER_PENDING, "order received");
             }
@@ -244,6 +246,13 @@ static void tick(uint64_t now)
                 event("rule_fail", "rule=%s ref=%s msg=\"%s\"", C.res.findings[i].rule_id, C.res.findings[i].ref, C.res.findings[i].msg);
             go(TD_ST_IDLE, "ORDER REJECTED by rule engine: no motion");
             C.have_order = 0;
+        } else if (C.order.dose_mg != C.vial_mg || C.order.route != TD_ROUTE_IV) {
+            /* Execution capability, not a clinical rule: the simulated cell reconstitutes and draws one whole
+             * vial and dilutes it for IV. Anything else is refused before any motion. */
+            event("not_prepared", "dose_mg=%d vial_mg=%d route=%s reason=\"partial-vial and IM preparations not modelled by the simulated cell\"",
+                  C.order.dose_mg, C.vial_mg, td_route_str(C.order.route));
+            abandon_order();
+            go(TD_ST_IDLE, "NOT PREPARED: only whole-vial IV preparations are modelled; no motion");
         } else {
             go(TD_ST_VERIFY_KIT, "rule engine PASS");
         }

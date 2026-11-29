@@ -40,6 +40,12 @@ void td_rules_eval(const td_druglib_t *lib, const td_order_t *o, td_rule_result_
 #define TD_RULE_DIL_ALLOWED   "RULE-007"  /* diluent listed as compatible for route */
 #define TD_RULE_DOSE          "RULE-008"  /* 0 < dose <= max total daily dose */
 #define TD_RULE_VOLUME        "RULE-009"  /* final volume > 0 */
-#define TD_RULE_CONC          "RULE-010"  /* concentration <= route maximum */
+#define TD_RULE_CONC          "RULE-010"  /* concentration <= route maximum (IV: infusion range per label) */
+#define TD_RULE_PATIENT_DATA  "RULE-011"  /* patient facts required for the population are stated */
+#define TD_RULE_DOSE_PER_KG   "RULE-012"  /* paediatric/neonate: dose <= mg/kg limit x weight */
+#define TD_RULE_NEONATE_AGE   "RULE-013"  /* population consistent with the label's neonate definition (<= 28 days) */
+#define TD_RULE_PREMATURE     "RULE-014"  /* premature: contraindicated below the label's postmenstrual age */
+#define TD_RULE_HYPERBILI     "RULE-015"  /* hyperbilirubinemic neonate: contraindicated */
+#define TD_RULE_NEO_CALCIUM   "RULE-016"  /* neonate requiring calcium-containing IV solutions: contraindicated */
 
 #endif

@@ -150,7 +150,7 @@ typedef struct {
     int32_t  status;
     uint32_t has_order;
     int32_t  recon_volume_ul;   /* from the drug library for this product/route (0 = not applicable) */
-    uint32_t reserved3;
+    int32_t  vial_strength_mg;  /* from the drug library (strength_mg) */
     td_order_t order;
     td_rule_result_t result;
 } td_next_order_rep_t;

@@ -45,7 +45,16 @@ typedef struct {
     td_val_t strength_mg;
     td_val_t max_daily_dose_mg;
     uint32_t routes_mask;  char routes_ref[TD_REF_LEN];       /* bit (1<<td_route_t) */
-    uint32_t pop_mask;     char pop_ref[TD_REF_LEN];          /* bit (1<<td_population_t) */
+    uint32_t pop_mask;     char pop_ref[4][TD_REF_LEN];       /* bit (1<<td_population_t); per-population source */
+    /* Paediatric (applied to pediatric AND neonate orders): S1 gives doses per indication; TrueDraw has no
+     * indication field and enforces the label's upper envelope (meningitis: 100 mg/kg, not to exceed 4 g). */
+    td_val_t ped_max_dose_mg_per_kg;
+    td_val_t ped_max_daily_dose_mg;
+    /* Neonate (S1 CONTRAINDICATIONS) */
+    td_val_t neo_max_age_days;              /* "neonates (<= 28 days)" */
+    td_val_t neo_premature_pma_weeks;       /* premature: contraindicated below this postmenstrual age */
+    td_val_t neo_hyperbili_contraindicated; /* 1 = yes */
+    td_val_t neo_calcium_iv_contraindicated;/* 1 = yes */
     td_route_rules_t route[3];         /* indexed by td_route_t */
 } td_product_t;
 

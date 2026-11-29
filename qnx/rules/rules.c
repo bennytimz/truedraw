@@ -162,6 +162,7 @@ int main(int argc, char **argv)
                 rep.order = e->order;
                 rep.result = e->res;
                 const td_product_t *p = td_druglib_product(&LIB, e->order.product_id);
+                if (p) rep.vial_strength_mg = p->strength_mg.value;
                 if (p && e->order.route <= TD_ROUTE_IM && p->route[e->order.route].recon_volume_ul.set)
                     rep.recon_volume_ul = p->route[e->order.route].recon_volume_ul.value;
                 qhead = (qhead + 1) % QLEN;

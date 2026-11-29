@@ -3,6 +3,7 @@
 
 #include <ctype.h>
 #include <errno.h>
+#include <stddef.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -58,6 +59,8 @@ static void split_ref(char *v, char **val, char **ref)
 
 static int parse_int(const char *s, int32_t *out)
 {
+    if (!strcmp(s, "yes")) { *out = 1; return 0; }   /* boolean facts: yes/no */
+    if (!strcmp(s, "no"))  { *out = 0; return 0; }
     char *end;
     errno = 0;
     long v = strtol(s, &end, 10);
@@ -190,20 +193,40 @@ int td_druglib_parse(const char *text, td_druglib_t *lib, char *err, size_t en)
             if (!strcmp(key, "strength_mg")) { rc = set_val(lib, p, &p->strength_mg, val, ref, err, en, line, key); break; }
             if (!strcmp(key, "max_daily_dose_mg")) { rc = set_val(lib, p, &p->max_daily_dose_mg, val, ref, err, en, line, key); break; }
             if (!strcmp(key, "routes") || !strcmp(key, "population")) {
-                const char *why = check_ref(lib, p, ref);
-                if (why) { rc = fail(err, en, line, "%s: %s", key, why); break; }
+                /* items may carry their own reference: "adult@S1:a, pediatric@S1:b"; else the line's */
                 int is_route = key[0] == 'r';
                 uint32_t mask = 0;
                 char *save = NULL;
                 for (char *it = strtok_r(val, ",", &save); it; it = strtok_r(NULL, ",", &save)) {
-                    uint32_t b = is_route ? td_route_from_str(trim(it)) : td_population_from_str(trim(it));
+                    char *at = strchr(it, '@');
+                    const char *iref = ref;
+                    if (at) { *at = 0; iref = trim(at + 1); }
+                    it = trim(it);
+                    const char *why = check_ref(lib, p, iref);
+                    if (why) { rc = fail(err, en, line, "%s %s: %s", key, it, why); break; }
+                    uint32_t b = is_route ? td_route_from_str(it) : td_population_from_str(it);
                     if (!b) { rc = fail(err, en, line, "unknown %s value", key); break; }
                     mask |= 1u << b;
+                    if (is_route) td_strlcpy(p->routes_ref, iref, TD_REF_LEN);
+                    else td_strlcpy(p->pop_ref[b], iref, TD_REF_LEN);
                 }
                 if (rc) break;
-                if (is_route) { p->routes_mask = mask; td_strlcpy(p->routes_ref, ref, TD_REF_LEN); }
-                else { p->pop_mask = mask; td_strlcpy(p->pop_ref, ref, TD_REF_LEN); }
+                if (is_route) p->routes_mask = mask; else p->pop_mask = mask;
                 break;
+            }
+            {
+                static const struct { const char *k; size_t off; } V[] = {
+                    { "pediatric.max_dose_mg_per_kg", offsetof(td_product_t, ped_max_dose_mg_per_kg) },
+                    { "pediatric.max_daily_dose_mg", offsetof(td_product_t, ped_max_daily_dose_mg) },
+                    { "neonate.max_age_days", offsetof(td_product_t, neo_max_age_days) },
+                    { "neonate.premature_contraindicated_below_pma_weeks", offsetof(td_product_t, neo_premature_pma_weeks) },
+                    { "neonate.hyperbilirubinemia_contraindicated", offsetof(td_product_t, neo_hyperbili_contraindicated) },
+                    { "neonate.calcium_iv_contraindicated", offsetof(td_product_t, neo_calcium_iv_contraindicated) },
+                };
+                int hit = 0;
+                for (size_t i = 0; i < sizeof(V) / sizeof(V[0]); i++)
+                    if (!strcmp(key, V[i].k)) { hit = 1; rc = set_val(lib, p, (td_val_t *)((char *)p + V[i].off), val, ref, err, en, line, key); break; }
+                if (hit) break;
             }
             /* route-scoped keys: iv.diluents, im.forbidden, iv.max_conc_mg_per_ml, ... */
             uint32_t r = TD_ROUTE_UNKNOWN;
@@ -231,6 +254,13 @@ int td_druglib_parse(const char *text, td_druglib_t *lib, char *err, size_t en)
         const td_product_t *q = &lib->products[i];
         if (!q->routes_mask || !q->pop_mask || !q->max_daily_dose_mg.set || !q->strength_mg.set || !q->review[0])
             return fail(err, en, 0, "product %s missing routes/population/max_daily_dose_mg/strength_mg/review", q->id);
+        if ((q->pop_mask & ((1u << TD_POP_PEDIATRIC) | (1u << TD_POP_NEONATE))) &&
+            (!q->ped_max_dose_mg_per_kg.set || !q->ped_max_daily_dose_mg.set))
+            return fail(err, en, 0, "product %s covers pediatric/neonate but lacks pediatric.max_dose_mg_per_kg/max_daily_dose_mg", q->id);
+        if ((q->pop_mask & (1u << TD_POP_NEONATE)) &&
+            (!q->neo_max_age_days.set || !q->neo_premature_pma_weeks.set || !q->neo_hyperbili_contraindicated.set ||
+             !q->neo_calcium_iv_contraindicated.set))
+            return fail(err, en, 0, "product %s covers neonates but lacks a neonate.* rule", q->id);
         for (uint32_t r = TD_ROUTE_IV; r <= TD_ROUTE_IM; r++)
             if ((q->routes_mask & (1u << r)) && q->route[r].n_allowed == 0)
                 return fail(err, en, 0, "product %s route %s has no allowed diluents", q->id, td_route_str(r));

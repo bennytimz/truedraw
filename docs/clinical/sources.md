@@ -2,7 +2,7 @@
 
 > TrueDraw is a research prototype built for the QNX Global Hackathon. It is not a medical device, has not been clinically validated, and must not be used to prepare medication for patients.
 
-**Review status of every clinical record: `UNREVIEWED`** — awaiting review by the founder (final-year pharmacy student) and, ideally, a qualified pharmacist/lecturer. Nothing in `data/druglib.txt` may be described as "reviewed" until this file records who reviewed it and when.
+**Review status: `UNDER REVIEW — changes made, awaiting reviewer confirmation of the new paediatric/neonatal quotes`.** The founder reviewed the S1 record on 2026-11-29 and approved it with changes (see the review log, which is completed once the new quotes are confirmed). Nothing in `data/druglib.txt` may be described as "reviewed" until this file records who reviewed it and when.
 
 ## Rules for this library
 
@@ -28,13 +28,37 @@ Note: this is a US label. Nigerian (NAFDAC-registered) product labelling may dif
 | `S1:WARNINGS-Lidocaine` | `iv.forbidden` includes `LIDO-1` | "Intravenous administration of ceftriaxone solutions containing lidocaine is contraindicated." |
 | `S1:Interaction-with-Calcium` | `iv.forbidden` includes `RINGER`, `HARTMANN` | "Do not use diluents containing calcium, such as Ringer's solution or Hartmann's solution, to reconstitute ceftriaxone vials or to further dilute a reconstituted vial for IV administration because a precipitate can form." |
 | `S1:DOSAGE-ADULTS-total-daily-dose` | `max_daily_dose_mg = 4000` (adults) | "The usual adult daily dose is 1 to 2 grams given once a day (or in equally divided doses twice a day) depending on the type and severity of infection. … The total daily dose should not exceed 4 grams." |
-| `S1:COMPATIBILITY-IV-10-to-40-mg-per-mL` | `iv.max_conc_mg_per_ml = 40` | "Concentrations between 10 mg/mL and 40 mg/mL are recommended; however, lower concentrations may be used if desired." (DOSAGE AND ADMINISTRATION). The source XML contains a zero-width non-joiner inside "mg/mL"; search on "Concentrations between 10". **Interpretation to review:** TrueDraw treats 40 mg/mL as an upper limit (above it = FAIL) and does not enforce the 10 mg/mL lower figure, because the label permits lower concentrations. |
+| `S1:DIRECTIONS-IV-infusion-10-to-40-mg-per-mL` (was `S1:COMPATIBILITY-IV-10-to-40-mg-per-mL`) | `iv.max_conc_mg_per_ml = 40`. **IV infusion concentration range per label; direct IV injection not modelled.** | DIRECTIONS FOR USE, Intravenous Administration: "Ceftriaxone should be administered intravenously by infusion over a period of 30 minutes, except in neonates where administration over 60 minutes is recommended to reduce the risk of bilirubin encephalopathy. Concentrations between 10 mg/mL and 40 mg/mL are recommended; however, lower concentrations may be used if desired." The source XML contains a zero-width non-joiner inside "mg/mL"; search on "Concentrations between 10". TrueDraw treats 40 mg/mL as an upper limit for IV infusion (above it = FAIL, RULE-010) and does not enforce the 10 mg/mL lower figure, because the label permits lower concentrations (approved by reviewer 2026-11-29, with this relabel). |
 | `S1:DIRECTIONS-IV-1gm-9.6mL` | `iv.recon_volume_ul = 9600` | IV reconstitution table: "1 gm 9.6 mL"; "After reconstitution, each 1 mL of solution contains approximately 100 mg equivalent of ceftriaxone. Withdraw entire contents and dilute to the desired concentration with the appropriate IV diluent." |
 | `S1:DIRECTIONS-IM-1gm-3.6mL-250mg-per-mL` | `im.recon_volume_ul = 3600` | IM reconstitution table (columns 250 mg/mL, 350 mg/mL): "1 gm 3.6 mL 2.1 mL". |
 | `S1:COMPATIBILITY-IV-stability-table` | `iv.diluents = SWFI, NACL-0.9, DEX-5, DEX-10` | The IV stability table lists Sterile Water, 0.9% Sodium Chloride, 5% Dextrose and 10% Dextrose, among others. TrueDraw lists only these four; the absence of a diluent here means "not in the demo library", not "incompatible". |
 | `S1:COMPATIBILITY-IM-stability-table` | `im.diluents` includes `LIDO-1` | The IM stability table lists "1% Lidocaine Solution (without epinephrine)". This is why lidocaine is valid for IM and forbidden for IV, which is the F1 contrast. |
 | `S1:HOW-SUPPLIED-1gm-vial` | `strength_mg = 1000` | HOW SUPPLIED: "Vials containing ceftriaxone sodium equivalent to 1 gm ceftriaxone". |
 | `S1:DOSAGE-AND-ADMINISTRATION` | `routes = IV, IM` | "Ceftriaxone may be administered intravenously or intramuscularly." |
+
+### S1 — paediatric and neonatal scope (added 2026-11-29 at the reviewer's request; awaiting confirmation)
+
+Each quote was copied from the S1 XML (SHA-256 above, re-downloaded and re-verified 2026-11-29). Whitespace was normalised; invisible characters in the XML (zero-width non-joiners, non-breaking hyphens) are shown as ordinary text. The S2 column records whether the same sentence appears in S2 (where S2 says "Ceftriaxone for injection" instead of "Ceftriaxone", that is marked as wording only).
+
+| Anchor used in `druglib.txt` | Library value / rule | Verbatim S1 text (section) | In S2? |
+|---|---|---|---|
+| `S1:PEDIATRIC-USE-established-dosages` | `population` includes `pediatric`, `neonate` | PRECAUTIONS, Pediatric Use: "Safety and effectiveness of ceftriaxone in neonates, infants and pediatric patients have been established for the dosages described in the DOSAGE AND ADMINISTRATION section." | yes, identical |
+| `S1:DOSAGE-PEDIATRIC-meningitis-100-mg-per-kg` | `pediatric.max_dose_mg_per_kg = 100` (RULE-012) | DOSAGE AND ADMINISTRATION, PEDIATRIC PATIENTS: "In the treatment of meningitis, it is recommended that the initial therapeutic dose be 100 mg/kg (not to exceed 4 grams). Thereafter, a total daily dose of 100 mg/kg/day (not to exceed 4 grams daily) is recommended." | yes, identical |
+| `S1:DOSAGE-PEDIATRIC-meningitis-max-4-grams` | `pediatric.max_daily_dose_mg = 4000` (RULE-008 for pediatric/neonate orders) | same sentence as above: "(not to exceed 4 grams daily)" | yes, identical |
+| (context for the envelope; no library value) | | DOSAGE AND ADMINISTRATION, PEDIATRIC PATIENTS: "For the treatment of skin and skin structure infections, the recommended total daily dose is 50 to 75 mg/kg given once a day (or in equally divided doses twice a day). The total daily dose should not exceed 2 grams." · "For the treatment of acute bacterial otitis media, a single intramuscular dose of 50 mg/kg (not to exceed 1 gram) is recommended" · "For the treatment of serious miscellaneous infections other than meningitis, the recommended total daily dose is 50 to 75 mg/kg, given in divided doses every 12 hours. The total daily dose should not exceed 2 grams." | skin and serious-infection sentences: yes, identical. Otitis-media sentence: **not in S2** (S2 is a pharmacy bulk package) |
+| `S1:CONTRAINDICATIONS-Premature-neonates` | `neonate.premature_contraindicated_below_pma_weeks = 41` (RULE-014) | CONTRAINDICATIONS, Neonates: "Premature neonates: Ceftriaxone is contraindicated in premature neonates up to a postmenstrual age of 41 weeks (gestational age + chronological age)." | yes ("Ceftriaxone for injection is contraindicated…"; wording only) |
+| `S1:CONTRAINDICATIONS-Hyperbilirubinemic` | `neonate.hyperbilirubinemia_contraindicated = yes` (RULE-015) | CONTRAINDICATIONS, Neonates: "Hyperbilirubinemic neonates: Hyperbilirubinemic neonates should not be treated with ceftriaxone. Ceftriaxone can displace bilirubin from its binding to serum albumin, leading to a risk of bilirubin encephalopathy in these patients." | yes ("…treated with ceftriaxone for injection"; wording only) |
+| `S1:CONTRAINDICATIONS-Neonates-calcium-IV` | `neonate.calcium_iv_contraindicated = yes` (RULE-016); `neonate.max_age_days = 28` (RULE-013, the label's "(≤ 28 days)") | CONTRAINDICATIONS, Neonates Requiring Calcium Containing IV Solutions: "Ceftriaxone is contraindicated in neonates (≤ 28 days) if they require (or are expected to require) treatment with calcium-containing IV solutions, including continuous calcium-containing infusions such as parenteral nutrition because of the risk of precipitation of ceftriaxone-calcium (see CLINICAL PHARMACOLOGY, WARNINGS and DOSAGE AND ADMINISTRATION)." Repeated in DOSAGE AND ADMINISTRATION, NEONATES. | yes ("Ceftriaxone for injection is contraindicated…" in CONTRAINDICATIONS; identical in DOSAGE AND ADMINISTRATION) |
+
+**Interpretations for the reviewer to confirm (TrueDraw choices, not label text):**
+
+1. **Indication not modelled; upper envelope.** S1 gives paediatric doses per indication. Orders carry no indication, so RULE-012/RULE-008 enforce the largest label limits (100 mg/kg, not to exceed 4 g, from the meningitis sentence). A dose that passes may still exceed the limit for a specific indication (e.g. 75 mg/kg and 2 g for skin infections); every finding says "indication not modelled". The initial meningitis dose and the daily dose share the same limits, so one check covers both.
+2. **Neonates use the paediatric dose limits.** S1's NEONATES subsection gives no doses, and Pediatric Use states that the established dosages are those in DOSAGE AND ADMINISTRATION, so neonatal orders are checked against the PEDIATRIC PATIENTS limits.
+3. **"Up to a postmenstrual age of 41 weeks"** is implemented as contraindicated while PMA < 41w0d (PMA = gestational age in whole weeks × 7 + age in days), so 41w0d passes. This applies whenever premature = yes, including ex-premature infants older than 28 days whose PMA is still below 41 weeks. Prematurity itself is stated by the pharmacist on the order (S1 does not define it).
+4. **Neonate = ≤ 28 days (S1).** RULE-013 rejects an order whose declared population disagrees with age in days; RULE-015/016 also apply to any patient ≤ 28 days whatever the declared population. S1 gives no adult/paediatric age boundary, so the pharmacist declares that population.
+5. **RULE-016 applies to IM orders too.** S1 also says "There have been no reports of an interaction between ceftriaxone and oral calcium-containing products or interaction between intramuscular ceftriaxone and calcium-containing products (IV or oral)." The contraindication sentence itself names no route, so TrueDraw applies it to every route (conservative). (In practice the simulated cell prepares IV only.)
+6. **Unknown is not "no".** A neonatal order that does not state prematurity, hyperbilirubinemia and calcium-containing IV need fails RULE-011 (`UNABLE_TO_DETERMINE`). So does a paediatric order that omits prematurity while PMA could still be below 41 weeks, or omits weight or age.
+7. **Not modelled:** the 60-minute neonatal infusion time (administration, outside the compounding cell), hypersensitivity, and the sequential-administration/line-flush guidance.
 
 ## S2 — Ceftriaxone for Injection, Pharmacy Bulk Package (Hospira) — corroborating source
 
@@ -45,13 +69,14 @@ Note: this is a US label. Nigerian (NAFDAC-registered) product labelling may dif
 | Retrieved | 2026-11-29, DailyMed v2 SPL XML |
 | SHA-256 | `58dc7558ca45d5877389b3a85735d1a34ca14ab00e23246c69118662daaea1a6` |
 
-This label contains the same lidocaine contraindication, calcium warning, adult maximum of 4 grams and 10–40 mg/mL sentence. It is used only as corroboration; no library value cites S2 alone.
+This label contains the same lidocaine contraindication, calcium warning, adult maximum of 4 grams and 10–40 mg/mL sentence. It also contains the paediatric/neonatal sentences marked "yes" in the table above. It is used only as corroboration; no library value cites S2 alone.
 
 ## POLICY anchors (TrueDraw scope decisions, not clinical facts)
 
 | Anchor | Meaning |
 |---|---|
-| `POLICY:adult-only-scope` | The demo library covers adults only. Paediatric and neonatal rules (including the neonatal calcium contraindication) are deliberately **not** modelled; non-adult orders are rejected. |
+| `POLICY:library-scope` | A population not listed for the product (or unknown) fails RULE-003. Replaces `POLICY:adult-only-scope` (removed 2026-11-29: the library now covers pediatric and neonate from S1). |
+| `POLICY:required-patient-data` | RULE-011: the patient facts a paediatric/neonatal order must state (see interpretation 6). Requiring a fact is a TrueDraw safety decision; the facts themselves come from S1. |
 | `POLICY:pharmacist-gate` | An order must carry a demo pharmacist identity (`PHARM-` prefix) to pass RULE-001. It is a demo identity, not authentication. |
 
 ## Engineering values that are NOT clinical (in QNX code, labelled at the point of use)

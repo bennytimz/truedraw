@@ -1,0 +1,17 @@
+# RULE-016 test: a term neonate (10 days, 3.5 kg) who requires calcium-containing IV solutions
+# (e.g. parenteral nutrition). Diluent and dose are otherwise valid (50 mg/kg, 17.5 mg/mL in 0.9% NaCl), so the
+# only failure is the label contraindication. Synthetic patient.
+order_id = ORD-NEO-CA
+patient_ref = SYN-NEONATE-0001
+population = neonate
+age_days = 10
+weight_g = 3500
+premature = no
+hyperbilirubinemic = no
+requires_calcium_iv = yes
+route = IV
+product_id = CEFTRIAXONE-1G
+diluent_id = NACL-0.9
+dose_mg = 175
+final_volume_ul = 10000
+approved_by = PHARM-DEMO-01

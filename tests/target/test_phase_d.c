@@ -130,8 +130,10 @@ int main(void)
     run(NULL, 0, TDCTL " kit '" BC_CEF "' '" BC_LIDO "'");   /* kit matches the (bad) order: only the rule can stop it */
     s0 = snap();
     int rc = run(out, sizeof(out), TDCTL " submit " D "/orders/f1_lidocaine_iv.txt");
-    check(rc == 3 && strstr(out, "verdict=FAIL") && strstr(out, "rule=RULE-006") && strstr(out, "ref=S1:WARNINGS-Lidocaine"),
-          "F1-01", "rule engine rejects IV ceftriaxone + lidocaine, citing the label warning", "rc=%d out=%s", rc, out);
+    /* INFANT order (4 months, 6 kg): the ONLY finding must be RULE-006 (lidocaine IV), not age or dose */
+    check(rc == 3 && strstr(out, "verdict=FAIL") && strstr(out, "findings=1 ") && strstr(out, "rule=RULE-006") &&
+          strstr(out, "ref=S1:WARNINGS-Lidocaine"),
+          "F1-01", "rule engine rejects an INFANT IV ceftriaxone + lidocaine order on RULE-006 alone, citing the label", "rc=%d out=%s", rc, out);
     int back = wait_state("IDLE", s0.ctrl.n_transitions + 4, 5000, &s1);
     check(back && strstr(s1.ctrl.last_event, "REJECTED"), "F1-02", "controller logs RULE_CHECK rejection and returns to IDLE",
           "state=%s transitions=%" PRIu64 "->%" PRIu64 " last=\"%s\"", st(&s1), (uint64_t)s0.ctrl.n_transitions, (uint64_t)s1.ctrl.n_transitions, s1.ctrl.last_event);
@@ -227,6 +229,18 @@ int main(void)
     usleep(200000);
     s1 = snap();
     check(MOTION(s1) == MOTION(s0) && s1.arm.plant_motion_cmds == s0.arm.plant_motion_cmds, "F2-02", "ZERO actuator commands for the ten-fold order",
+          "drv_received %" PRIu64 "->%" PRIu64 " plant_motion %u->%u state=%s", (uint64_t)MOTION(s0), (uint64_t)MOTION(s1),
+          s0.arm.plant_motion_cmds, s1.arm.plant_motion_cmds, st(&s1));
+
+    /* ---- RULE-016: neonate requiring calcium-containing IV solutions (label contraindication) ---- */
+    s0 = snap();
+    rc = run(out, sizeof(out), TDCTL " submit " D "/orders/neonate_calcium_iv.txt");
+    check(rc == 3 && strstr(out, "findings=1 ") && strstr(out, "rule=RULE-016") && strstr(out, "ref=S1:CONTRAINDICATIONS-Neonates-calcium-IV"),
+          "R16-01", "neonate requiring calcium-containing IV solutions rejected on RULE-016 alone, citing the label", "rc=%d out=%s", rc, out);
+    wait_state("IDLE", s0.ctrl.n_transitions + 4, 5000, &s1);
+    usleep(200000);
+    s1 = snap();
+    check(MOTION(s1) == MOTION(s0) && s1.arm.plant_motion_cmds == s0.arm.plant_motion_cmds, "R16-02", "ZERO actuator commands for the neonatal calcium order",
           "drv_received %" PRIu64 "->%" PRIu64 " plant_motion %u->%u state=%s", (uint64_t)MOTION(s0), (uint64_t)MOTION(s1),
           s0.arm.plant_motion_cmds, s1.arm.plant_motion_cmds, st(&s1));
 

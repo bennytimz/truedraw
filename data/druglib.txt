@@ -3,7 +3,7 @@
 # Status: UNREVIEWED until the founder (final-year pharmacy student) or a pharmacist signs it off.
 
 [library]
-version = 2026-11-29.1
+version = 2026-11-29.2
 
 [source S1]
 title = Ceftriaxone for Injection, USP (Civica, Inc.) - US prescribing information (DailyMed SPL)
@@ -34,11 +34,21 @@ kind = drug
 review = UNREVIEWED
 strength_mg = 1000                       @S1:HOW-SUPPLIED-1gm-vial
 routes = IV,IM                           @S1:DOSAGE-AND-ADMINISTRATION
-population = adult                       @POLICY:adult-only-scope
+population = adult@S1:DOSAGE-ADULTS-total-daily-dose, pediatric@S1:PEDIATRIC-USE-established-dosages, neonate@S1:PEDIATRIC-USE-established-dosages
 max_daily_dose_mg = 4000                 @S1:DOSAGE-ADULTS-total-daily-dose
+# Paediatric (also applied to neonates): S1 doses are per indication; with no indication on the order,
+# TrueDraw enforces the label's upper envelope (meningitis sentence). Indication-specific limits not modelled.
+pediatric.max_dose_mg_per_kg = 100       @S1:DOSAGE-PEDIATRIC-meningitis-100-mg-per-kg
+pediatric.max_daily_dose_mg = 4000       @S1:DOSAGE-PEDIATRIC-meningitis-max-4-grams
+# Neonatal contraindications
+neonate.max_age_days = 28                @S1:CONTRAINDICATIONS-Neonates-calcium-IV
+neonate.premature_contraindicated_below_pma_weeks = 41 @S1:CONTRAINDICATIONS-Premature-neonates
+neonate.hyperbilirubinemia_contraindicated = yes      @S1:CONTRAINDICATIONS-Hyperbilirubinemic
+neonate.calcium_iv_contraindicated = yes              @S1:CONTRAINDICATIONS-Neonates-calcium-IV
 iv.diluents = SWFI,NACL-0.9,DEX-5,DEX-10 @S1:COMPATIBILITY-IV-stability-table
 iv.forbidden = LIDO-1@S1:WARNINGS-Lidocaine, RINGER@S1:Interaction-with-Calcium, HARTMANN@S1:Interaction-with-Calcium
-iv.max_conc_mg_per_ml = 40               @S1:COMPATIBILITY-IV-10-to-40-mg-per-mL
+# IV infusion concentration range per label; direct IV injection not modelled
+iv.max_conc_mg_per_ml = 40               @S1:DIRECTIONS-IV-infusion-10-to-40-mg-per-mL
 iv.recon_volume_ul = 9600                @S1:DIRECTIONS-IV-1gm-9.6mL
 im.diluents = SWFI,NACL-0.9,DEX-5,BWFI-BA-0.9,LIDO-1 @S1:COMPATIBILITY-IM-stability-table
 im.recon_volume_ul = 3600                @S1:DIRECTIONS-IM-1gm-3.6mL-250mg-per-mL

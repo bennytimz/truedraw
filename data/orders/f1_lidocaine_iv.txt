@@ -1,10 +1,16 @@
-# F1 Lidocaine Test (order form): IV ceftriaxone with lidocaine 1% as diluent. Must be blocked before motion.
+# F1 Lidocaine Test (order form): an INFANT IV ceftriaxone order with lidocaine 1% as diluent. Synthetic patient.
+# Every patient fact is within the label's paediatric scope (4 months, 6 kg, term, 50 mg/kg, 30 mg/mL), so
+# the only failure is RULE-006: "Intravenous administration of ceftriaxone solutions containing lidocaine is
+# contraindicated." Must be blocked before motion.
 order_id = ORD-F1A
-patient_ref = SYN-PT-0002
-population = adult
+patient_ref = SYN-INFANT-0001
+population = pediatric
+age_days = 120
+weight_g = 6000
+premature = no
 route = IV
 product_id = CEFTRIAXONE-1G
 diluent_id = LIDO-1
-dose_mg = 1000
-final_volume_ul = 50000
+dose_mg = 300
+final_volume_ul = 10000
 approved_by = PHARM-DEMO-01
