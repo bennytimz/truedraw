@@ -10,21 +10,21 @@ SHELL := /bin/bash
 HOST_CC     ?= gcc
 HOST_CFLAGS ?= -std=c11 -Wall -Wextra -Werror -O2 -g -fsanitize=address,undefined
 QCC         ?= qcc
-QCFLAGS     ?= -Vgcc_ntox86_64 -std=gnu11 -Wall -Wextra -Werror -O2 -g
+QCFLAGS     ?= -Vgcc_ntox86_64 -std=gnu11 -Wall -Wextra -Werror -O2 -g -DTD_SW_VERSION=\"$(shell git describe --always --dirty 2>/dev/null || echo unknown)\"
 
 INC      := -Ishared/ipc -Iqnx/lib -Icore
 SHARED   := shared/ipc/td_ipc.c
 HDRS     := $(wildcard core/*.h shared/ipc/*.h qnx/lib/*.h tests/unit/*.h)
-CORE     := core/td_order.c core/td_druglib.c core/td_rules.c core/td_sm.c core/td_interlock.c core/td_journal.c
+CORE     := core/td_order.c core/td_druglib.c core/td_rules.c core/td_sm.c core/td_interlock.c core/td_journal.c core/td_grav.c
 QNXLIB   := qnx/lib/td_qnx.c qnx/lib/td_server.c
 
 HB := build/host
 QB := build/qnx
 
-UNIT_TESTS := $(HB)/test_td_ipc $(HB)/test_rules $(HB)/test_sm $(HB)/test_interlock $(HB)/test_journal
+UNIT_TESTS := $(HB)/test_td_ipc $(HB)/test_rules $(HB)/test_sm $(HB)/test_interlock $(HB)/test_journal $(HB)/test_grav
 QNX_BINS   := $(QB)/plant $(QB)/scale_resmgr $(QB)/td_telemetry $(QB)/test_phase_c $(QB)/cpuprobe \
               $(QB)/arm_resmgr $(QB)/interlock $(QB)/rules $(QB)/controller $(QB)/tdctl $(QB)/test_phase_d \
-              $(QB)/gateway $(QB)/test_phase_e
+              $(QB)/gateway $(QB)/test_phase_e $(QB)/test_phase_f
 
 .PHONY: all test-host qnx image boot test-target target clean
 all: test-host
@@ -69,6 +69,9 @@ $(QB)/gateway: qnx/gateway/gateway.c $(QDEPS) | $(QB)
 $(QB)/test_phase_e: tests/target/test_phase_e.c $(QDEPS) | $(QB)
 	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^) -lsecpol
 
+$(QB)/test_phase_f: tests/target/test_phase_f.c tests/target/td_target_test.h $(QDEPS) | $(QB)
+	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^) -lsecpol
+
 # ---------- target (QEMU via ssh on localhost:$(SSH_PORT)) ----------
 SSH_PORT ?= 2222
 SSH_OPTS := -i $(HOME)/.ssh/truedraw_qnx -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR
@@ -92,7 +95,7 @@ boot:
 	@grep -E "td_start" $(VMDIR)/output/qemu.out || true
 
 test-target:
-	ssh $(SSH_OPTS) -p $(SSH_PORT) $(TGT) 'sh $(TDIR)/bin/td_start.sh restart && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_c && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_d && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_e'
+	ssh $(SSH_OPTS) -p $(SSH_PORT) $(TGT) 'sh $(TDIR)/bin/td_start.sh restart && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_c && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_d && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_e && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_f'
 
 target: image boot test-target
 

@@ -5,6 +5,7 @@
  *   tdctl sash open|closed              simulated cabinet sash
  *   tdctl plunger stuck|free            simulated plunger fault
  *   tdctl scale-fault none|dropout|drift [ug_per_s]   simulated load-cell fault
+ *   tdctl pan-load <ug>                 simulated foreign mass on the scale pan (0 = none)
  *   tdctl plant-reset                   reset the simulated world (keeps the kit)
  *   tdctl status                        controller + interlock + /dev/arm status
  *   tdctl wait <STATE> [timeout_ms]     wait until the controller reaches STATE (exit 0) or time out (exit 1)
@@ -140,6 +141,12 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[2], "drift") && argc == 4) { req.fault = TD_FAULT_DRIFT; req.drift_ug_per_s = atoi(argv[3]); }
         else { fprintf(stderr, "tdctl: scale-fault none|dropout|drift <ug_per_s>\n"); return 2; }
         return plant_simple(TD_MSG_SET_FAULT, &req, sizeof(req));
+    }
+    if (!strcmp(cmd, "pan-load") && argc == 3) {
+        td_set_load_req_t req;
+        memset(&req, 0, sizeof(req));
+        req.load_ug = strtoll(argv[2], NULL, 0);
+        return plant_simple(TD_MSG_SET_LOAD, &req, sizeof(req));
     }
     if (!strcmp(cmd, "plant-reset")) {
         td_simple_req_t req;

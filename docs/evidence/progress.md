@@ -163,3 +163,29 @@ Append-only. One entry per gate: files changed, commands run, target used, test 
   - journal fsync runs in the control loop (3 overruns in 877 ticks);
   - power cut not tested on the target;
   - reconciliation trusts the simulated plant.
+
+## 2026-11-29 — Phase F part 1: gravimetric cross-check, journal off the loop, certificate data ✅
+
+- **Supervisor decision (founder, 2026-11-29):** keep QNX SLM. HAM is not installed in this SDP (its docs ship, its binary does not). It may be added later via the Software Center. SLM is started only in `td_start.sh`, so swapping in HAM changes just that one launch.
+- **Gravimetric model** `core/td_grav.c`:
+  - Integer maths.
+  - Guard band: the uncertainty counts against PASS.
+  - Density is **ASSUMED** at 1.000 g/mL. Neither S1 nor S2 states a density or specific gravity, and no other source has been reviewed. The simulated plant uses the same value, so a density error would go undetected (common cause).
+  - The 2 % tolerance is an engineering threshold.
+  - The 4 mg uncertainty comes from the synthetic scale noise.
+  - Host tests: `test_grav 16/0`.
+- **Measured tare:** the controller weighs the empty syringe before reconstitution. The interlock then checks, from its own plant read, that the syringe is empty and at rest on the scale, and reads the tare itself (`TD_MSG_RECORD_TARE`). Its cross-check uses its own tare and gross reads against its own copy of the approved order.
+- **Journal off the 20 ms loop:**
+  - A writer thread (SCHED_OTHER, priority 10) does the write and fsync.
+  - The loop only queues records.
+  - Motion starts only after the order's `begin` record is durable; VERIFY_KIT waits without blocking and inhibits after 2 s.
+- **Certificate data:** an `ev=cert` journal record holds the order, approval, rules result and library version, the kit barcodes as read by the interlock, both sets of tare/gross/net figures, deviation, tolerance, uncertainty, density status, cross-check result and software version.
+- **Plant hooks restricted:** fault and operator hooks accept only `tdctl` and test types, which keeps the coming telemetry type read-only.
+- **Results (baked secure image):** C 18/0, D 27/0, E 50/0, **F 11/0** (`runs/2026-11-29_phase_f_part1.txt`).
+  - G-10..13: 2 g of foreign mass gives cross-check FAIL (+3.999 %), QUARANTINE and an interlock MASS trip; never RELEASED.
+- **Timing after the change (G-21, whole test run):**
+  - 2740 ticks, **1 overrun**;
+  - max lateness 14.4 ms, max execution 23.0 ms;
+  - 10 ticks were ≥ 2 ms late.
+  - The cause of the spikes is not yet identified (scale IPC during weighing is a candidate). Earlier, with fsync in the loop: 3 overruns in 877 ticks. Different workloads, so this is not a like-for-like comparison yet.
+- **Not done yet:** power-cut test on the target, replay export and certificate rendering, the Phase G console, `make judge`, F3/F9, README/safety case/timing report/codelab.

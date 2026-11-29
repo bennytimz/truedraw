@@ -209,6 +209,17 @@ int main(int argc, char **argv)
 
         uint64_t now = td_now_ns();
         advance(now);
+        /* Simulated operator actions and fault hooks: only the operator tool and the test harness. Everyone
+         * else (telemetry, gateway if it ever got a channel) is limited to reads. */
+        if (msg.hdr.type == TD_MSG_SET_LOAD || msg.hdr.type == TD_MSG_SET_FAULT || msg.hdr.type == TD_MSG_LOAD_KIT ||
+            msg.hdr.type == TD_MSG_SET_SASH || msg.hdr.type == TD_MSG_SET_PLUNGER_FAULT || msg.hdr.type == TD_MSG_PLANT_RESET) {
+            if (!td_sender_is(&info, "tdctl,td_test,test_phase_c,test_phase_d,test_phase_e,test_phase_f,test_ai")) {
+                char who[160];
+                td_log("plant", "identity_reject", "type=0x%x pid=%d sender=\"%s\"", msg.hdr.type, info.pid, td_sender_desc(&info, who, sizeof(who)));
+                MsgError(rcvid, EPERM);
+                continue;
+            }
+        }
         td_ack_rep_t ack;
         td_reply_prep(&ack, sizeof(ack), &msg.hdr);
 

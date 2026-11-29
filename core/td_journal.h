@@ -20,7 +20,7 @@
 #include <stdint.h>
 #include "td_ipc.h"
 
-#define TD_JOURNAL_LINE 512
+#define TD_JOURNAL_LINE 1024
 
 typedef struct {
     int      fd;

@@ -61,6 +61,8 @@ typedef enum {
     TD_MSG_ILK_RESET    = TD_MSG_BASE + 0x35, /* operator tool -> interlock                  */
     TD_MSG_DISARM       = TD_MSG_BASE + 0x36, /* controller -> interlock: preparation ended   */
     TD_MSG_VERIFY_MASS  = TD_MSG_BASE + 0x37, /* controller -> interlock: independent check   */
+    TD_MSG_RECORD_TARE  = TD_MSG_BASE + 0x38, /* controller -> interlock: empty syringe is on the scale;
+                                                 the interlock checks that ITSELF and reads the tare itself */
     /* controller */
     TD_MSG_CTRL_STATUS  = TD_MSG_BASE + 0x40, /* anyone -> controller                        */
     TD_MSG_CTRL_ACK     = TD_MSG_BASE + 0x41, /* operator tool -> controller: clear INHIBITED/QUARANTINE */
@@ -157,6 +159,7 @@ typedef struct {
     int32_t  vial_strength_mg;  /* from the drug library (strength_mg) */
     td_order_t order;
     td_rule_result_t result;
+    char     library_version[32];   /* drug-library version the result was computed with */
 } td_next_order_rep_t;
 
 /* ---------------- interlock ---------------- */
@@ -180,10 +183,16 @@ typedef struct {
     td_hdr_t hdr;
     int32_t  status;
     uint32_t pass;
-    int64_t  expected_ug, measured_ug, tolerance_ug;
+    int64_t  expected_ug, measured_ug, tolerance_ug;   /* expected/measured GROSS (tare + fluid) */
     uint32_t scale_flags;
     uint32_t reserved2;
+    /* interlock's own gravimetric evaluation (core/td_grav.c), from its own tare and gross reads */
+    int64_t  tare_ug, net_ug, expected_net_ug, est_volume_nl, uncertainty_ug;
+    int32_t  deviation_ppm, tolerance_ppm, density_ug_per_ul, reserved3;
+    char     kit_drug[TD_BARCODE_LEN], kit_diluent[TD_BARCODE_LEN];   /* interlock's own barcode read */
 } td_verify_mass_rep_t;
+
+typedef struct { td_hdr_t hdr; int32_t status; uint32_t scale_flags; int64_t tare_ug; char detail[64]; } td_tare_rep_t;
 
 /* ---------------- controller ---------------- */
 typedef struct {
@@ -194,6 +203,10 @@ typedef struct {
     uint64_t order_hash;
     char     order_id[TD_ID_LEN];
     char     last_event[96];
+    /* control-loop timing (since start): wake-up lateness vs the absolute deadline */
+    uint64_t period_ns, max_late_ns, max_exec_ns;
+    uint64_t late_hist[8];        /* lateness < 50us, <100us, <250us, <500us, <1ms, <2ms, <5ms, >=5ms */
+    uint64_t journal_records, journal_queue_max, journal_errors;
 } td_ctrl_status_rep_t;
 typedef struct { td_hdr_t hdr; char operator_id[TD_ID_LEN]; } td_ctrl_ack_req_t;
 

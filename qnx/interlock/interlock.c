@@ -27,12 +27,14 @@
 #include "td_scale_dev.h"
 #include "td_interlock.h"
 #include "td_sm.h"
+#include "td_grav.h"
 
 #define MS 1000000ull
 #define TICK_NS         (50 * MS)
 #define MAX_APPROVED    8
-#define SYRINGE_TARE_UG 20000000ll   /* interlock's model of the empty syringe: SYNTHETIC (Phase F: measured tare) */
-#define DENSITY_UG_PER_UL 1000       /* ASSUMED 1.000 g/mL - engineering assumption, not a sourced density */
+/* Gravimetric constants: core/td_grav.h (density ASSUMED, tolerance = engineering threshold). The tare is
+ * MEASURED by the interlock itself (TD_MSG_RECORD_TARE), after it has checked via its own plant read that the
+ * empty syringe is on the scale. */
 
 typedef union {
     uint16_t             type;
@@ -59,7 +61,9 @@ static uint32_t seq;
 static uint64_t last_hb_ns;
 static uint32_t ctrl_state;
 static uint64_t n_identity_rejects;
-static int32_t tolerance_ppm = 20000;   /* 2% of expected fluid mass: ENGINEERING DEMO THRESHOLD, not clinical */
+static int32_t tolerance_ppm = TD_GRAV_TOLERANCE_PPM_DEFAULT;   /* ENGINEERING DEMO THRESHOLD, not clinical */
+static int64_t tare_ug;          /* interlock's own tare read for tare_hash (0 = none) */
+static uint64_t tare_hash;
 static char today[8];
 
 static approved_t *find_approved(uint64_t h)
@@ -299,6 +303,23 @@ int main(int argc, char **argv)
             td_log("interlock", "disarm", "order_hash=0x%016" PRIx64 " approval_consumed=1 state=%s", msg.oh.order_hash, td_ilk_state_str(K.state));
             break;
         }
+        case TD_MSG_RECORD_TARE: {
+            if (!allowed(rcvid, &info, "controller", "record_tare")) break;
+            td_tare_rep_t tr;
+            td_reply_prep(&tr, sizeof(tr), &msg.hdr);
+            td_arm_status_rep_t pst;
+            td_scale_sample_t s;
+            if (K.state != TD_ILK_ARMED || K.order_hash != msg.oh.order_hash) { tr.status = EPERM; snprintf(tr.detail, sizeof(tr.detail), "not armed for this order"); }
+            else if (plant_status(&pst) != 0) { tr.status = EIO; snprintf(tr.detail, sizeof(tr.detail), "plant unreadable"); }
+            else if (pst.station != TD_STN_SCALE || pst.moving || pst.plunger_active || pst.syringe_ul != 0) {
+                tr.status = EINVAL;
+                snprintf(tr.detail, sizeof(tr.detail), "not an empty syringe at rest on the scale (stn=%u ul=%d)", pst.station, pst.syringe_ul);
+            } else if (scale_read(&s) != 0 || s.flags != TD_SCALE_F_VALID) { tr.status = EIO; snprintf(tr.detail, sizeof(tr.detail), "scale not VALID"); }
+            else { tare_ug = s.mass_ug; tare_hash = msg.oh.order_hash; tr.tare_ug = s.mass_ug; tr.scale_flags = s.flags; snprintf(tr.detail, sizeof(tr.detail), "tare recorded"); }
+            MsgReply(rcvid, EOK, &tr, sizeof(tr));
+            td_log("interlock", "tare", "order_hash=0x%016" PRIx64 " status=%d tare_ug=%" PRId64 " detail=\"%s\"", msg.oh.order_hash, tr.status, tr.tare_ug, tr.detail);
+            break;
+        }
         case TD_MSG_VERIFY_MASS: {
             if (!allowed(rcvid, &info, "controller", "verify_mass")) break;
             td_verify_mass_rep_t vr;
@@ -307,22 +328,34 @@ int main(int argc, char **argv)
             for (int i = 0; i < MAX_APPROVED; i++) if (APPROVED[i].used && APPROVED[i].hash == msg.oh.order_hash) a = &APPROVED[i];
             td_scale_sample_t s;
             int sr = scale_read(&s);
+            td_kit_rep_t kit;
+            if (plant_kit(&kit) == 0) { memcpy(vr.kit_drug, kit.drug, TD_BARCODE_LEN); memcpy(vr.kit_diluent, kit.diluent, TD_BARCODE_LEN); }
+            vr.kit_drug[TD_BARCODE_LEN - 1] = vr.kit_diluent[TD_BARCODE_LEN - 1] = 0;
+            td_grav_t g;
+            memset(&g, 0, sizeof(g));
             if (!a || K.state != TD_ILK_ARMED || K.order_hash != msg.oh.order_hash) vr.status = EPERM;
+            else if (tare_hash != msg.oh.order_hash || tare_ug <= 0) vr.status = ENODATA;          /* no own tare: never PASS */
             else if (sr != 0 || s.flags != TD_SCALE_F_VALID) { vr.status = EIO; vr.scale_flags = sr == 0 ? s.flags : 0; }
             else {
-                /* independent software cross-check: expected from the APPROVED order, measured by the interlock's own read */
-                int64_t fluid = (int64_t)a->order.final_volume_ul * DENSITY_UG_PER_UL;
-                vr.expected_ug = SYRINGE_TARE_UG + fluid;
+                /* independent software cross-check: expected from the APPROVED order (its copy, not the controller's),
+                 * tare and gross from the interlock's OWN reads of /dev/scale */
+                int gr = td_grav_eval(&g, tare_ug, s.mass_ug, a->order.final_volume_ul, TD_GRAV_DENSITY_ASSUMED_UG_PER_UL,
+                                      tolerance_ppm, TD_GRAV_UNCERTAINTY_UG);
+                vr.status = gr == 0 ? EOK : EINVAL;
+                vr.pass = (uint32_t)g.pass;
+                vr.expected_ug = tare_ug + g.expected_net_ug;
                 vr.measured_ug = s.mass_ug;
-                vr.tolerance_ug = fluid * tolerance_ppm / 1000000;
-                int64_t dev = vr.measured_ug - vr.expected_ug;
-                vr.pass = (dev < 0 ? -dev : dev) <= vr.tolerance_ug;
+                vr.tolerance_ug = g.tolerance_ug;
                 vr.scale_flags = s.flags;
+                vr.tare_ug = g.tare_ug; vr.net_ug = g.net_ug; vr.expected_net_ug = g.expected_net_ug; vr.est_volume_nl = g.est_volume_nl;
+                vr.uncertainty_ug = g.uncertainty_ug; vr.deviation_ppm = g.deviation_ppm; vr.tolerance_ppm = g.tolerance_ppm;
+                vr.density_ug_per_ul = g.density_ug_per_ul;
             }
             MsgReply(rcvid, EOK, &vr, sizeof(vr));
-            td_log("interlock", "verify_mass", "order_hash=0x%016" PRIx64 " status=%d pass=%u expected_ug=%" PRId64 " measured_ug=%" PRId64
-                   " tolerance_ug=%" PRId64 " density=ASSUMED tare=SYNTHETIC", msg.oh.order_hash, vr.status, vr.pass, vr.expected_ug,
-                   vr.measured_ug, vr.tolerance_ug);
+            td_log("interlock", "verify_mass", "order_hash=0x%016" PRIx64 " status=%d pass=%u tare_ug=%" PRId64 " gross_ug=%" PRId64 " net_ug=%" PRId64
+                   " expected_net_ug=%" PRId64 " deviation_ppm=%d tolerance_ppm=%d uncertainty_ug=%" PRId64 " density_ug_per_ul=%d(%s) tolerance=ENGINEERING",
+                   msg.oh.order_hash, vr.status, vr.pass, vr.tare_ug, vr.measured_ug, vr.net_ug, vr.expected_net_ug, vr.deviation_ppm,
+                   vr.tolerance_ppm, vr.uncertainty_ug, TD_GRAV_DENSITY_ASSUMED_UG_PER_UL, TD_GRAV_DENSITY_STATUS);
             if (vr.status == EOK && !vr.pass) { td_ilk_trip(&K, TD_ILK_R_MASS); plant_stop(); }
             break;
         }

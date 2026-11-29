@@ -30,6 +30,7 @@ size_t td_req_size(uint16_t type)
     case TD_MSG_ARM_REQUEST:
     case TD_MSG_DISARM:
     case TD_MSG_VERIFY_MASS:  return sizeof(td_order_hash_req_t);
+    case TD_MSG_RECORD_TARE:  return sizeof(td_order_hash_req_t);
     case TD_MSG_HEARTBEAT:    return sizeof(td_heartbeat_req_t);
     case TD_MSG_PERMIT_CHECK: return sizeof(td_permit_req_t);
     case TD_MSG_ILK_RESET:    return sizeof(td_ilk_reset_req_t);
@@ -63,6 +64,7 @@ size_t td_rep_size(uint16_t req_type)
     case TD_MSG_ILK_RESET:
     case TD_MSG_DISARM:     return sizeof(td_ilk_rep_t);
     case TD_MSG_VERIFY_MASS: return sizeof(td_verify_mass_rep_t);
+    case TD_MSG_RECORD_TARE: return sizeof(td_tare_rep_t);
     case TD_MSG_CTRL_STATUS: return sizeof(td_ctrl_status_rep_t);
     default:                return 0;
     }
