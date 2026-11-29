@@ -1,0 +1,10 @@
+# F2 10x decimal error: 10 000 mg instead of 1 000 mg.
+order_id = ORD-F2
+patient_ref = SYN-PT-0003
+population = adult
+route = IV
+product_id = CEFTRIAXONE-1G
+diluent_id = NACL-0.9
+dose_mg = 10000
+final_volume_ul = 50000
+approved_by = PHARM-DEMO-01

@@ -1,0 +1,10 @@
+# F1 Lidocaine Test (order form): IV ceftriaxone with lidocaine 1% as diluent. Must be blocked before motion.
+order_id = ORD-F1A
+patient_ref = SYN-PT-0002
+population = adult
+route = IV
+product_id = CEFTRIAXONE-1G
+diluent_id = LIDO-1
+dose_mg = 1000
+final_volume_ul = 50000
+approved_by = PHARM-DEMO-01

@@ -1,0 +1,55 @@
+# TrueDraw drug library. Every clinical value cites a declared source (see docs/clinical/sources.md).
+# POLICY:* = TrueDraw scope/engineering decision, not a clinical fact. SYNTHETIC = test record only.
+# Status: UNREVIEWED until the founder (final-year pharmacy student) or a pharmacist signs it off.
+
+[library]
+version = 2026-11-29.1
+
+[source S1]
+title = Ceftriaxone for Injection, USP (Civica, Inc.) - US prescribing information (DailyMed SPL)
+url = https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=96f3fc1e-84f4-4e9b-91ac-19a1692f227a
+version = SPL version 6, effective 2026-09-14, revised September 2026
+accessed = 2026-11-29
+
+[diluent SWFI]
+name = Sterile Water for Injection
+[diluent NACL-0.9]
+name = 0.9% Sodium Chloride
+[diluent DEX-5]
+name = 5% Dextrose
+[diluent DEX-10]
+name = 10% Dextrose
+[diluent BWFI-BA-0.9]
+name = Bacteriostatic Water + 0.9% Benzyl Alcohol
+[diluent LIDO-1]
+name = 1% Lidocaine Hydrochloride (without epinephrine)
+[diluent RINGER]
+name = Ringer's solution (calcium-containing)
+[diluent HARTMANN]
+name = Hartmann's solution (calcium-containing)
+
+[product CEFTRIAXONE-1G]
+generic = ceftriaxone
+kind = drug
+review = UNREVIEWED
+strength_mg = 1000                       @S1:HOW-SUPPLIED-1gm-vial
+routes = IV,IM                           @S1:DOSAGE-AND-ADMINISTRATION
+population = adult                       @POLICY:adult-only-scope
+max_daily_dose_mg = 4000                 @S1:DOSAGE-ADULTS-total-daily-dose
+iv.diluents = SWFI,NACL-0.9,DEX-5,DEX-10 @S1:COMPATIBILITY-IV-stability-table
+iv.forbidden = LIDO-1@S1:WARNINGS-Lidocaine, RINGER@S1:Interaction-with-Calcium, HARTMANN@S1:Interaction-with-Calcium
+iv.max_conc_mg_per_ml = 40               @S1:COMPATIBILITY-IV-10-to-40-mg-per-mL
+iv.recon_volume_ul = 9600                @S1:DIRECTIONS-IV-1gm-9.6mL
+im.diluents = SWFI,NACL-0.9,DEX-5,BWFI-BA-0.9,LIDO-1 @S1:COMPATIBILITY-IM-stability-table
+im.recon_volume_ul = 3600                @S1:DIRECTIONS-IM-1gm-3.6mL-250mg-per-mL
+
+[product TEST-FLUID-A]
+generic = synthetic test fluid A (not a medicine)
+kind = synthetic
+review = SYNTHETIC-NOT-CLINICAL
+strength_mg = 100                        @SYNTHETIC
+routes = IV                              @SYNTHETIC
+population = adult                       @SYNTHETIC
+max_daily_dose_mg = 1000                 @SYNTHETIC
+iv.diluents = SWFI                       @SYNTHETIC
+iv.max_conc_mg_per_ml = 50               @SYNTHETIC

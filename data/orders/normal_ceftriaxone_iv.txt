@@ -1,0 +1,10 @@
+# Normal demo order: synthetic patient. 1 g ceftriaxone IV in 50 mL 0.9% NaCl = 20 mg/mL.
+order_id = ORD-0001
+patient_ref = SYN-PT-0001
+population = adult
+route = IV
+product_id = CEFTRIAXONE-1G
+diluent_id = NACL-0.9
+dose_mg = 1000
+final_volume_ul = 50000
+approved_by = PHARM-DEMO-01
