@@ -327,3 +327,7 @@ Append-only. One entry per gate: files changed, commands run, target used, test 
 - **Audit page:** the bridge serves `GET /audit/<certificate_id>?h=<record hash>`, read-only. On each request it re-reads the journal, re-verifies the chain, compares the QR's record hash, and shows that preparation's timeline. A wrong hash gives "DOES NOT MATCH"; an unknown id gives 404. Screenshot: `screenshots/2026-11-29_audit_record_page.png`.
 - **Replay fix found while doing this:** an order id that was prepared several times had all its preparations merged, and only the first certificate was kept. Certificates are now tied to their own begin…end span, and all of them are exported (50, not 8). The host-load orders now get unique ids.
 - **Offline re-checks:** `replay.py --out` also saves the exact journal it verified (`controller.jnl`).
+
+## 2026-11-29: Clean-clone `make judge` after supervision, QR and load fix ✅
+
+- A fresh clone of 35c0ce8 gives **OVERALL PASS, 145 checks**: F1–F9, CORE, ILK 10/10 and POWER 15/15 all pass, and the journal chain verifies. Host unit tests: interlock 46 (now 7 suites). Evidence: `runs/2026-11-29_judge_clean_clone_supervised.txt`.
