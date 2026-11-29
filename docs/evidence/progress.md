@@ -297,3 +297,21 @@ Append-only. One entry per gate: files changed, commands run, target used, test 
 ## 2026-11-29: Commit authorship fixed
 
 - Every commit was rewritten to use the GitHub noreply address of **Bennytimz** (author and committer). Names, dates, messages and file trees are unchanged; only the hashes changed. The private repo was force-pushed, and GitHub shows all 23 commits as bennytimz. Old hashes quoted in evidence headers are annotated with their new hashes.
+
+## 2026-11-29: Interlock supervised by QNX SLM ✅
+
+- **One SLM instance supervises two components:** the interlock (`interlock_t`) and the controller (`controller_t`).
+  - The controller depends on the interlock with `state="stateless"`, so restarting the interlock does not kill the controller.
+  - `td_supervisor_t` gained `settypeid:interlock_t`.
+- **A restarted interlock starts TRIPPED (`ILK_RESTARTED`)** and stops the plant.
+  - It detects the restart from a run marker on `/data`, which only `td_start.sh` deletes, on a deliberate start.
+  - It grants no permit until a logged operator reset, and then goes to INHIBITED, never straight to ARMED.
+- **Test ILK-06..09 added.**
+  - ILK-06: back after ≈ 2.1 s, TRIPPED.
+  - ILK-07: no arm and no motion before the reset.
+  - ILK-08: the reset returns it to INHIBITED.
+  - ILK-09: the next order is RELEASED without a cell restart.
+- **Bug found by ILK-09:** `/dev/arm` kept its connection to the dead interlock and refused the first move after recovery.
+  - Fix: one reconnect when the server is gone (ESRCH/EBADF/ENOTCONN), never after a timeout.
+  - The rule engine got the same one-shot reconnect.
+- **Full suite:** C 18, D 27, E 50, F 11, AI 14, ILK 10, all passing. Host: interlock 46 (+4 for ILK_RESTARTED). Evidence: `runs/2026-11-29_ilk_supervised.txt`.

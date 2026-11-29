@@ -37,7 +37,7 @@ for t in test_phase_c test_phase_d test_phase_e test_phase_f test_ai test_ilk_lo
     $SSH "sh $TD/td_start.sh test $TD/$t" >> $OUT/target.txt 2>&1
     grep "RESULT" $OUT/target.txt | tail -n 1 | tee -a $LOG
 done
-$SSH "sh $TD/td_start.sh restart" > /dev/null      # test_ilk_loss leaves the interlock dead on purpose
+$SSH "sh $TD/td_start.sh restart" > /dev/null      # fresh cell after the interlock-loss test (it ends with a reset interlock, but start clean anyway)
 if [ "${JUDGE_POWERCUT:-1}" = 1 ]; then
     say "5/6 power-cut test";     tests/host/power_cut.sh >> $OUT/target.txt 2>&1; grep "RESULT power_cut" $OUT/target.txt | tee -a $LOG
 else say "5/6 power-cut test skipped (JUDGE_POWERCUT=0)"; fi

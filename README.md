@@ -45,7 +45,7 @@ Every row is a test that runs on the QNX target (QEMU 8.2.2 + KVM, 2 vCPU, 1 GB)
 | F7 | Scale dropout → SAFE_STOP (SCALE_STALE); scale drift → QUARANTINE | same | F7A-*, F7B-* | — |
 | F8 | Cabinet sash opens during motion → interlock trip (SASH_OPEN) | same | F8-00..06 | — |
 | F9 | CPU flood by the gateway (both vCPUs): the cell stays safe and completes; measured RR vs SCHED_SPORADIC | same; [`timing-report.md`](docs/evidence/timing-report.md) | F9-00..02 | — |
-| — | The interlock (safety authority) is killed mid-draw → the controller stops the plunger itself (≤ 69 ms), SAFE_STOP, no further motion, QUARANTINE | `runs/2026-11-29_full_suite_ilk.txt` | ILK-00..05 | — |
+| — | The interlock (safety authority) is killed mid-draw → the controller stops the plunger itself (≤ 69 ms), SAFE_STOP, no further motion, QUARANTINE; **SLM restarts the interlock**, which comes back TRIPPED (ILK_RESTARTED): no permit until a logged operator reset, then the next order is RELEASED without a cell restart | `runs/2026-11-29_ilk_supervised.txt` | ILK-00..09 | — |
 | — | Power cut (QEMU SIGKILL) in RECONSTITUTE / DRAW / WEIGH → the chain verifies, boot into QUARANTINE, no motion | `runs/2026-11-29_phase_f_power_cut.txt` | PC-* (15/15) | — |
 | — | Console telemetry is read-only: the `td_telemetry_t` type streams status but cannot ack, reset, inject faults or open `/dev/arm` | `runs/2026-11-29_f9_timing_after_prio.txt` (suite result) | TEL-01..06 | — |
 | — | Independent gravimetric software cross-check by the interlock (own tare, own gross); a foreign 2 g mass → FAIL → QUARANTINE | `runs/2026-11-29_full_suite_f1_f9.txt`, [`gravimetric-model.md`](docs/clinical/gravimetric-model.md) | G-01..05, G-10..13 | — |
@@ -54,9 +54,9 @@ Every row is a test that runs on the QNX target (QEMU 8.2.2 + KVM, 2 vCPU, 1 GB)
 | — | The 20 ms loop seen by the QNX kernel trace: 100 expiries in 2 s, median period 20.000 ms, scheduling latency median 72 µs; tracing itself needs a policy ability | `docs/evidence/traces/2026-11-29_trace_analysis.txt` | codelab step 5 | — |
 | — | The journal is hash-chained and re-verified by an independent implementation (`tools/replay.py`), which also produces the certificates | `runs/…`, `build/judge/replay/` | G-20, F6-07 | — |
 
-On-target totals (latest run): C 18, D 27, E 50, F 11, AI 14 (F3, TEL, F9), ILK 6, power cut 15. All pass.
+On-target totals (latest run): C 18, D 27, E 50, F 11, AI 14 (F3, TEL, F9), ILK 10, power cut 15. All pass.
 
-Host unit tests (portable C core, run with `make test-host`): IPC 21, rules 73, state machine 106, interlock 42, journal 13, gravimetric 16, prescription parser 14. All pass.
+Host unit tests (portable C core, run with `make test-host`): IPC 21, rules 73, state machine 106, interlock 46, journal 13, gravimetric 16, prescription parser 14. All pass.
 
 ## Bugs our safety tests caught
 
@@ -71,6 +71,7 @@ These are real defects, found by the tests in this repository and fixed. Each fi
 7. **A single late plant reply tripped a good order.** One 30 ms IPC timeout read as "kit unreadable", leading to SAFE_STOP. That was fail-safe but brittle. The interlock now reuses the last good reading only if it is ≤ 200 ms old; older readings trip. *(Phase F run; G-01)*
 8. **The safety monitor ran at the same priority as the untrusted gateway.** The interlock's periodic check, and every Zone A service except the control loop, ran at the default priority 10, which the AI gateway can also hold. Under the F9 flood the loop overran 5 times in 4 windows and orders took about 4 % longer. Zone A now starts at 15, the interlock tick runs at 24 and the gateway stays at ≤ 10. After the fix: 0 overruns in 6 loaded windows. *(F9; [`timing-report.md`](docs/evidence/timing-report.md))*
 9. **Wrong errno for unknown `devctl`.** ENOSYS was returned instead of ENOTTY, contrary to the QNX 8.0 `devctl()` documentation. *(C-06)*
+10. **`/dev/arm` could not recover from an interlock restart.** It kept its connection to the dead interlock, so the first permit check after SLM restarted it failed (`ILK_UNREACHABLE`) and every new order stopped with "move refused". That was fail-safe, but the cell could never be used again without a full restart. It now reconnects once when the server is gone (ESRCH/EBADF/ENOTCONN), never after a timeout; the new interlock still decides. *(ILK-09)*
 
 ### Found by the safety-case review (then covered by a test)
 
@@ -83,12 +84,12 @@ These are real defects, found by the tests in this repository and fixed. Each fi
  gateway_t ──draft only──▶ rules_t ◀── controller_t (SCHED_FIFO 20, 20 ms loop) ──▶ /dev/arm (arm_resmgr_t) ──▶ plant_t (simulated robot)
                               │              ▲  heartbeat          │ PERMIT_CHECK every command
                               └──PASS──▶ interlock_t ◀─────────────┘   (own reads: plant kit/sash, /dev/scale)
- tdctl_t (operator tool: no /dev/arm)       td_supervisor_t = QNX SLM (restarts controller as controller_t)
+ tdctl_t (operator tool: no /dev/arm)       td_supervisor_t = QNX SLM (restarts interlock_t + controller_t)
  journal: hash-chained, /data (Power-Safe qnx6)  ·  installed programs: /system/truedraw, mounted read-only
 ```
 Details: `docs/architecture/ipc-contracts.md`, [`docs/safety/safety-case.md`](docs/safety/safety-case.md) (one page), [`docs/codelab/`](docs/codelab/README.md) (five QNX steps).
 
-**Supervisor.** QNX SLM supervises the controller. HAM's documentation ships with this SDP 8.0, but its binary is not installed. The supervisor is started in one place (`TD_SUPERVISOR=slm|none` in `qnx/tools/td_start.sh`), so it can be swapped.
+**Supervisor.** QNX SLM supervises the interlock and the controller. A restarted interlock comes back TRIPPED (ILK_RESTARTED) and needs a logged operator reset; a restarted controller quarantines the open order. HAM's documentation ships with this SDP 8.0, but its binary is not installed. The supervisor is started in one place (`TD_SUPERVISOR=slm|none` in `qnx/tools/td_start.sh`), so it can be swapped.
 
 ## Honest limits
 

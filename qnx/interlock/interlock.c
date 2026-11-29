@@ -208,12 +208,16 @@ static void supervise(void)
 int main(int argc, char **argv)
 {
     int c, tick_prio = 24;   /* safety monitor's periodic check: ABOVE the controller (FIFO 20) and far above Zone B (<= 10) */
-    while ((c = getopt(argc, argv, "d:t:P:")) != -1) {
+    /* Run marker: created at start, removed only by td_start.sh before a deliberate (re)start of the cell. If it already
+     * exists, the previous interlock instance died without a deliberate stop (e.g. SLM restarted us): start TRIPPED. */
+    const char *marker = "/data/var/truedraw/interlock.run";
+    while ((c = getopt(argc, argv, "d:t:P:m:")) != -1) {
         switch (c) {
         case 'd': snprintf(today, sizeof(today), "%s", optarg); break;   /* YYYY-MM for expiry checks */
         case 't': tolerance_ppm = atoi(optarg); break;
         case 'P': tick_prio = atoi(optarg); break;
-        default: fprintf(stderr, "usage: %s [-d YYYY-MM] [-t tolerance_ppm] [-P tick_priority]\n", argv[0]); return EXIT_FAILURE;
+        case 'm': marker = optarg; break;
+        default: fprintf(stderr, "usage: %s [-d YYYY-MM] [-t tolerance_ppm] [-P tick_priority] [-m run_marker]\n", argv[0]); return EXIT_FAILURE;
         }
     }
     if (!today[0]) {
@@ -227,9 +231,20 @@ int main(int argc, char **argv)
     if (!att) { perror("interlock: name_attach"); return EXIT_FAILURE; }
     if (td_tick_timer(att->chid, TICK_NS, tick_prio) == -1) { perror("interlock: timer"); return EXIT_FAILURE; }
     td_identity_init("interlock");
+    int restarted = access(marker, F_OK) == 0;
+    int mfd = open(marker, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (mfd == -1) td_log("interlock", "marker_failed", "path=%s errno=%d (a later restart would not be detected)", marker, errno);
+    else { dprintf(mfd, "%d\n", (int)getpid()); close(mfd); }
+    if (restarted) {
+        /* Safety authority was lost and has come back. Memory of approvals/permits is gone, which already blocks arming;
+         * TRIPPED adds the deliberate, logged operator reset before the cell can be used again. Stop the plant too. */
+        td_ilk_trip(&K, TD_ILK_R_RESTARTED);
+        td_log("interlock", "restarted", "prior_instance=died marker=%s state=%s reasons=ILK_RESTARTED (operator reset required)", marker, td_ilk_state_str(K.state));
+        plant_stop();
+    }
     int base_prio = 0; { struct sched_param bp; int pol; if (pthread_getschedparam(pthread_self(), &pol, &bp) == 0) base_prio = bp.sched_priority; }
-    td_log("interlock", "start", "state=%s tick_ms=%llu max_hb_ms=%llu max_scale_age_ms=%llu permit_ttl_ms=%llu today=%s tolerance_ppm=%d max_force_mn=%d tick_prio=%d base_prio=%d",
-           td_ilk_state_str(K.state), TICK_NS / MS, LIM.max_hb_age_ns / MS, LIM.max_scale_age_ns / MS,
+    td_log("interlock", "start", "restarted=%d state=%s tick_ms=%llu max_hb_ms=%llu max_scale_age_ms=%llu permit_ttl_ms=%llu today=%s tolerance_ppm=%d max_force_mn=%d tick_prio=%d base_prio=%d",
+           restarted, td_ilk_state_str(K.state), TICK_NS / MS, LIM.max_hb_age_ns / MS, LIM.max_scale_age_ns / MS,
            LIM.permit_ttl_ns / MS, today, tolerance_ppm, LIM.max_force_mn, tick_prio, base_prio);
 
     for (;;) {

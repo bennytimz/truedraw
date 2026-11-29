@@ -45,7 +45,7 @@ static void drop_if_gone(int *coid, int err)
 }
 
 /* 0 = permit valid; otherwise reason bits (never 0 on failure). */
-static uint32_t permit_check(const td_permit_t *p)
+static uint32_t permit_check_once(const td_permit_t *p)
 {
     if (conn(&D.ilk, TD_ILK_NAME) == -1) return TD_ARM_R_ILK_UNREACHABLE;
     td_permit_req_t req;
@@ -60,6 +60,18 @@ static uint32_t permit_check(const td_permit_t *p)
     }
     if (rep.status != EOK) return rep.reasons ? rep.reasons : TD_ARM_R_ILK_UNREACHABLE;
     return 0;
+}
+
+/* If the interlock was restarted (QNX SLM), our connection points at the dead instance: the send fails with
+ * ESRCH/EBADF/ENOTCONN and the connection is dropped. Ask the NEW instance once. A timeout is not retried, and the
+ * new instance decides on its own state (a restarted interlock is TRIPPED until an operator reset), so this never
+ * turns a refusal into a permit. Found by test ILK-09. */
+static uint32_t permit_check(const td_permit_t *p)
+{
+    int was = D.ilk;
+    uint32_t r = permit_check_once(p);
+    if (r == TD_ARM_R_ILK_UNREACHABLE && was != -1 && D.ilk == -1) r = permit_check_once(p);
+    return r;
 }
 
 static int plant_arm(uint32_t op, uint32_t station, int32_t delta, int32_t rate)

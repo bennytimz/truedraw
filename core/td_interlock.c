@@ -127,7 +127,7 @@ const char *td_ilk_reason_str(uint32_t r, char *buf, unsigned n)
         { TD_ILK_R_SCALE_STALE, "SCALE_STALE" }, { TD_ILK_R_HB_STALE, "HB_STALE" }, { TD_ILK_R_TRIPPED, "TRIPPED" },
         { TD_ILK_R_NOT_ARMED, "NOT_ARMED" }, { TD_ILK_R_WRONG_ORDER, "WRONG_ORDER" }, { TD_ILK_R_WRONG_SEQ, "WRONG_SEQ" },
         { TD_ILK_R_EXPIRED, "EXPIRED" }, { TD_ILK_R_NO_REQUEST, "NO_REQUEST" }, { TD_ILK_R_MASS, "MASS" },
-        { TD_ILK_R_FORCE, "FORCE" }, { TD_ILK_R_CTRL_STOP, "CTRL_STOP" },
+        { TD_ILK_R_FORCE, "FORCE" }, { TD_ILK_R_CTRL_STOP, "CTRL_STOP" }, { TD_ILK_R_RESTARTED, "ILK_RESTARTED" },
     };
     buf[0] = 0;
     if (!r) { snprintf(buf, n, "NONE"); return buf; }

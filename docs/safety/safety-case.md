@@ -28,6 +28,7 @@
 | Scale drift | SR-007 | weighing stability window → QUARANTINE | F7B-00..06 | PASS (limit: drift < ~40 mg/s passes) |
 | Sash opens during motion | SR-009 | interlock reads the sash itself (SASH_OPEN) | F8-00..06 | PASS |
 | Interlock (safety authority) dies mid-draw | SR-003 loss of safety-monitor communication → inhibit | controller stops the plant on the first unanswered heartbeat (STOP needs no permit); `/dev/arm` refuses every later motion (no permit reply) | ILK-00..05 | PASS (plunger stopped ≤ 69 ms) |
+| Interlock comes back after dying | SR-003; re-arming needs a deliberate, logged reset | QNX SLM restarts it as `interlock_t`; the new instance finds the dead one's run marker and starts **TRIPPED (ILK_RESTARTED)**; no permit until an operator reset; then INHIBITED, never ARMED directly | ILK-06..09 | PASS (back ≈ 2.1 s; no motion before reset; next order RELEASED with no cell restart) |
 | Controller crashes mid-draw | SR-003 (mirror: loss of the controller) → inhibit; SR-006 no auto-resume | interlock HB_STALE trip; SLM restart; journal reconciliation → QUARANTINE | F6-00..08 | PASS |
 | Power cut mid-preparation | SR-006 | durable `begin`; boot-time reconciliation → QUARANTINE | PC-* (15/15, `tests/host/power_cut.sh`) | PASS |
 | Delivered volume wrong | SR-007 mass mismatch → hold/quarantine | interlock's own tare and gross → `td_grav` with guard band | G-01..05, G-10..13 | PASS (density ASSUMED) |
@@ -38,7 +39,8 @@
 
 ## Known gaps and common-cause limits (stated, not hidden)
 
-- **The interlock is not supervised or restarted.** When it dies, the cell stops and stays stopped until `td_start.sh restart` (ILK-*). That is safe, but not available.
+- **Supervisor single point:** one SLM instance supervises both the interlock and the controller. If SLM itself dies, neither is restarted (the cell then fails stopped, as before). SLM gives up after 10 restarts per minute.
+- **Restart detection relies on a marker file** on `/data`. If the marker cannot be written, the interlock logs `marker_failed`, and a later restart would come up INHIBITED instead of TRIPPED. It would still have no approvals or permits, so it could not arm without a fresh rule PASS.
 - **Shared sensors:** the controller and interlock read the same simulated load cell, plunger force and plant, so their independence is in the software, not in the sensing. The gravimetric check is an *independent software cross-check*.
 - **Density is ASSUMED** (1.000 g/mL, no reviewed source), and the plant uses the same value, so the check cannot detect density error (`docs/clinical/gravimetric-model.md`).
 - **Thresholds** (2 % tolerance, 30 N force limit, 200 ms plant-read freshness, stability window) are engineering values, not clinical ones.

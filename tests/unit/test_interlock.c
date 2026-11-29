@@ -73,6 +73,13 @@ int main(void)
     td_ilk_reset(&k, "OP");
     CHECK(td_ilk_try_arm(&k, &in, &lim, 2330 * MS) == TD_ILK_R_CTRL_STOP && k.state == TD_ILK_INHIBITED);
     CHECK(!strcmp(td_ilk_reason_str(TD_ILK_R_FORCE | TD_ILK_R_CTRL_STOP, buf0, sizeof(buf0)), "FORCE|CTRL_STOP"));
+    {   /* a restarted interlock starts TRIPPED(ILK_RESTARTED): no permit until a logged reset, then INHIBITED (never ARMED) */
+        td_ilk_t r; td_ilk_init(&r); td_ilk_trip(&r, TD_ILK_R_RESTARTED);
+        CHECK(r.state == TD_ILK_TRIPPED && (r.trip_reason & TD_ILK_R_RESTARTED));
+        CHECK(td_ilk_permit_check(&r, 0x1234, r.permit_seq, 1) & TD_ILK_R_TRIPPED);
+        CHECK(!strcmp(td_ilk_reason_str(TD_ILK_R_RESTARTED, buf0, sizeof(buf0)), "ILK_RESTARTED"));
+        CHECK(td_ilk_reset(&r, "OP-1") == 0 && r.state == TD_ILK_INHIBITED);
+    }
     /* normal disarm */
     td_ilk_try_arm(&k, &good, &lim, 3000 * MS); td_ilk_disarm(&k);
     CHECK(k.state == TD_ILK_INHIBITED && td_ilk_permit_check(&k, 0xABCD, 3, 3001 * MS) != 0);

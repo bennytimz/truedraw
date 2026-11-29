@@ -44,7 +44,7 @@ static td_order_t DRAFTS[NDRAFTS];
 static uint32_t n_drafts;
 static uint32_t seq;
 
-static int notify_interlock(const td_order_t *o, const td_rule_result_t *r)
+static int notify_interlock_once(const td_order_t *o, const td_rule_result_t *r)
 {
     if (ilk == -1) ilk = name_open(TD_ILK_NAME, 0);
     if (ilk == -1) return -1;
@@ -62,6 +62,16 @@ static int notify_interlock(const td_order_t *o, const td_rule_result_t *r)
         return -1;
     }
     return rep.status == EOK ? 0 : -1;
+}
+
+/* The interlock may have been restarted by SLM since the last order: a stale connection fails with ESRCH/EBADF and is
+ * dropped; reconnect once to the new instance. (Still fails closed: no PASS reaches the interlock => no arming.) */
+static int notify_interlock(const td_order_t *o, const td_rule_result_t *r)
+{
+    int was = ilk;
+    int rc = notify_interlock_once(o, r);
+    if (rc == -1 && was != -1 && ilk == -1) rc = notify_interlock_once(o, r);
+    return rc;
 }
 
 static char *slurp(const char *path)

@@ -33,6 +33,7 @@ typedef enum { TD_ILK_INHIBITED = 0, TD_ILK_ARMED = 1, TD_ILK_TRIPPED = 2 } td_i
 #define TD_ILK_R_MASS          0x0800u  /* independent mass cross-check failed */
 #define TD_ILK_R_FORCE         0x1000u  /* plunger force over the interlock's own limit while the plunger moves */
 #define TD_ILK_R_CTRL_STOP     0x2000u  /* controller reports a safety state (SAFE_STOP/QUARANTINE/...): revoke */
+#define TD_ILK_R_RESTARTED     0x4000u  /* this interlock instance replaced one that died: starts TRIPPED, needs a logged operator reset */
 
 typedef struct {
     uint64_t rule_pass_hash;   /* hash the rule engine reported PASS for (0 = none) */

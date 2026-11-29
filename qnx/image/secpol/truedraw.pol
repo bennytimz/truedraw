@@ -64,12 +64,13 @@ allow_attach controller_t { /dev/name/local/truedraw_controller };
 # devb_t: its journal on /data (Power-Safe filesystem).
 allow controller_t self:ability { prot_exec map_fixed public_channel channel_connect:devb_t,rules_t,interlock_t,arm_resmgr_t,scale_resmgr_t };
 
-# QNX SLM (System Launch and Monitor) supervising the controller: may launch it ONLY as controller_t and
-# restart it after an abnormal termination. It has no channel to any TrueDraw service.
+# QNX SLM (System Launch and Monitor) supervising the interlock and the controller: may launch them ONLY as
+# interlock_t / controller_t and restart them after an abnormal termination. It has no channel to any TrueDraw
+# service (it waits for the interlock's name by probing the path, which needs no connection to the interlock).
 allow_attach td_supervisor_t { /dev/slm_truedraw };
 # Abilities as observed by secpolgenerate on the open image (2026-11-29): child_newapp lets it spawn the
 # controller as a new application; random_t/slogger_t are libc/logging services.
-allow td_supervisor_t self:ability { spawn child_newapp prot_exec map_fixed pathspace public_channel channel_connect:slogger_t,random_t settypeid:controller_t };
+allow td_supervisor_t self:ability { spawn child_newapp prot_exec map_fixed pathspace public_channel channel_connect:slogger_t,random_t settypeid:interlock_t,controller_t };
 
 # ---------------- Zone B (UNTRUSTED) ----------------
 

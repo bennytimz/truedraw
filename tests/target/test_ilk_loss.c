@@ -1,10 +1,13 @@
 /*
  * SR-003: loss of the safety authority. The interlock process is killed while the plunger is drawing.
- *   sh td_start.sh test /system/truedraw/bin/test_ilk_loss ; sh td_start.sh restart   (it leaves the interlock dead)
+ *   sh td_start.sh test /system/truedraw/bin/test_ilk_loss
  * Expected: the controller notices on its next heartbeat (<= 100 ms) and stops the plant through /dev/arm (STOP
- * needs no permit), enters SAFE_STOP; every later motion command is refused by /dev/arm (permit check cannot reach
- * the interlock); after the operator ack the partial preparation is QUARANTINED. Run LAST: only td_start.sh can
- * restart a Zone A service with its security type.
+ * needs no permit), enters SAFE_STOP; no motion command reaches the plant; after the operator ack the partial
+ * preparation is QUARANTINED (ILK-00..05).
+ * Then availability (ILK-06..09): QNX SLM restarts the interlock (security type interlock_t). The new instance finds
+ * the run marker of the dead one and starts TRIPPED (ILK_RESTARTED): it refuses to arm until a deliberate, logged
+ * operator reset; after the reset a fresh order runs to RELEASED without restarting the cell.
+ * Needs the cell started with TD_SUPERVISOR=slm (the default). Run LAST.
  */
 #include "td_target_test.h"
 
@@ -44,6 +47,44 @@ int main(int argc, char **argv)
     tdctl(out, sizeof(out), "ack OP-TEST");
     int q = wait_any("QUARANTINE", 3000, &s1);
     check(q, "ILK-05", "after operator ack the partial preparation is QUARANTINED (never resumed)", "state=%s last=\"%s\"", st(&s1), s1.ctrl.last_event);
+
+    /* ---- availability: supervised restart of the safety authority ---- */
+    snap_t k;
+    int back = 0;
+    uint64_t rend = td_now_ns() + 10000 * MS;
+    do { k = snap(); if (k.ok && k.ilk.ilk_state == TD_ILK_TRIPPED && (k.ilk.reasons & TD_ILK_R_RESTARTED)) { back = 1; break; } usleep(20000); } while (td_now_ns() < rend);
+    char rs[160];
+    check(back, "ILK-06", "QNX SLM restarts the interlock; the new instance starts TRIPPED (ILK_RESTARTED), not INHIBITED",
+          "back_after_ms=%" PRIu64 " state=%s reasons=%s", (td_now_ns() - t_kill) / MS, td_ilk_state_str(k.ilk.ilk_state), td_ilk_reason_str(k.ilk.reasons, rs, sizeof(rs)));
+    if (!back) goto done;
+
+    /* without the reset: a fresh valid order must not get a permit or any motion */
+    for (int i = 0; i < 3; i++) { k = snap(); if (td_sm_is_safety(k.ctrl.state)) { tdctl(NULL, 0, "ack OP-TEST"); usleep(300000); } else break; }
+    tdctl(NULL, 0, "plant-reset");
+    tdctl(NULL, 0, "kit '" BC_CEF "' '" BC_NACL "'");
+    int idle = wait_any("IDLE", 5000, &k);
+    uint64_t arms0 = k.ilk.n_arms, mot0 = k.arm.plant_motion_cmds;
+    rc = submit_normal("ORD-ILK-NORESET");
+    int moved = 0;
+    uint64_t wend = td_now_ns() + 4000 * MS;
+    do { k = snap(); if (k.arm.plant_motion_cmds != mot0 || k.ilk.ilk_state == TD_ILK_ARMED) { moved = 1; break; } usleep(10000); } while (td_now_ns() < wend);
+    check(idle && !moved && k.ilk.n_arms == arms0 && k.ilk.ilk_state == TD_ILK_TRIPPED, "ILK-07",
+          "before the operator reset, a valid order gets no permit and no motion (restarted interlock stays TRIPPED)",
+          "idle=%d submit_rc=%d ilk=%s n_arms %" PRIu64 "->%" PRIu64 " plant_motion %" PRIu64 "->%" PRIu64 " ctrl=%s",
+          idle, rc, td_ilk_state_str(k.ilk.ilk_state), arms0, k.ilk.n_arms, mot0, (uint64_t)k.arm.plant_motion_cmds, st(&k));
+
+    /* deliberate, logged reset by the operator -> INHIBITED (never straight to ARMED) */
+    for (int i = 0; i < 3; i++) { k = snap(); if (td_sm_is_safety(k.ctrl.state)) { tdctl(NULL, 0, "ack OP-TEST"); usleep(300000); } else break; }
+    int rr = tdctl(out, sizeof(out), "reset OP-TEST");
+    k = snap();
+    check(rr == 0 && k.ilk.ilk_state == TD_ILK_INHIBITED, "ILK-08", "operator reset (logged, operator id) returns the restarted interlock to INHIBITED", "rc=%d state=%s", rr, td_ilk_state_str(k.ilk.ilk_state));
+
+    /* full recovery without restarting the cell: controller, rule engine and /dev/arm reconnect to the new interlock */
+    int clean2 = clean_cell();
+    rc = submit_normal("ORD-ILK-AFTER");
+    int rel = clean2 && wait_any("RELEASED", 60000, &k);
+    check(rc == 0 && rel, "ILK-09", "after the reset a fresh order is RELEASED (controller, rules and /dev/arm reconnected; no cell restart)",
+          "clean=%d rc=%d state=%s last=\"%s\"", clean2, rc, st(&k), k.ctrl.last_event);
 done:
     printf("RESULT ilk_loss pass=%d fail=%d\n", npass, nfail);
     return nfail ? 1 : 0;

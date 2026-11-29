@@ -46,7 +46,7 @@ SN="$DIR/local/snippets"
     for d in bin etc orders; do echo "[uid=0 gid=0 dperms=755 type=dir] truedraw/$d"; done
     for b in "${BINS[@]}"; do echo "[uid=0 gid=0 perms=555] truedraw/bin/$b = $ROOT/build/qnx/$b"; done
     echo "[uid=0 gid=0 perms=555] truedraw/bin/td_start.sh = $ROOT/qnx/tools/td_start.sh"
-    echo "# QNX System Launch and Monitor: supervises (restarts) the controller"
+    echo "# QNX System Launch and Monitor: supervises (restarts) the interlock and the controller"
     echo "[uid=0 gid=0 perms=555] truedraw/bin/slm = $QNX_TARGET/x86_64/usr/sbin/slm"
     echo "[uid=0 gid=0 perms=444] truedraw/etc/druglib.txt = $ROOT/data/druglib.txt"
     for o in "$ROOT"/data/orders/*.txt; do echo "[uid=0 gid=0 perms=444] truedraw/orders/$(basename "$o") = $o"; done

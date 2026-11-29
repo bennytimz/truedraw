@@ -84,17 +84,28 @@ cat /dev/arm        # even a root shell (user_root_t): "cat: /dev/arm: Operation
 
 ## Step 4: supervised restart with QNX SLM, and *not* resuming
 
-**Idea.** If the controller dies mid-draw, the safe answer is: stop motion, restart the software, reconcile, and **quarantine**. Resuming is not safe. Restarting is the supervisor's job. Deciding what is safe after the restart is the controller's.
+**Idea.** If the controller dies mid-draw, the safe answer is: stop motion, restart the software, reconcile, and **quarantine**. Resuming is not safe. Restarting is the supervisor's job. Deciding what is safe after the restart is the restarted process's job. The same applies to the interlock, the safety authority: a restarted interlock must not grant motion by itself.
 
 **Supervisor:** QNX SLM (System Launch and Monitor). HAM's docs ship with this SDP but its binary is **not installed**, so SLM is used. The supervisor is started in one place (`qnx/tools/td_start.sh`, `TD_SUPERVISOR=slm|none`), so a HAM branch could be added there later.
 ```xml
+<SLM:component name="interlock">
+  <SLM:command>/system/truedraw/bin/interlock</SLM:command>
+  <SLM:type>interlock_t</SLM:type>                 <!-- restarted with the same security type -->
+  <SLM:repair backoff="1">restart</SLM:repair>
+  <SLM:waitfor wait="pathname" polltime="100:10000">/dev/name/local/truedraw_interlock</SLM:waitfor>
+</SLM:component>
 <SLM:component name="controller">
   <SLM:command>/system/truedraw/bin/controller</SLM:command>
-  <SLM:type>controller_t</SLM:type>                <!-- restarted with the same security type -->
+  <SLM:type>controller_t</SLM:type>
+  <SLM:depend state="stateless">interlock</SLM:depend>   <!-- start after the interlock; do NOT kill it when the interlock restarts -->
   <SLM:repair backoff="1">restart</SLM:repair>
 </SLM:component>
 ```
-SLM runs as `td_supervisor_t`, which is allowed `settypeid:controller_t` and nothing else of ours. That rule was found with `secpolgenerate` after SLM first got EPERM.
+SLM runs as `td_supervisor_t`, which is allowed `settypeid:interlock_t,controller_t` and nothing else of ours. That rule was found with `secpolgenerate` after SLM first got EPERM.
+
+`state="stateless"` matters. With the default (`session`), SLM would also stop the controller whenever it restarts the interlock. We want the controller to stay up and handle the loss itself, as ILK-02..05 test.
+
+**A restarted safety authority starts TRIPPED.** The interlock writes a run marker (`/data/var/truedraw/interlock.run`) when it starts; only `td_start.sh` deletes it, on a deliberate start. If a new interlock finds the marker, its predecessor died, so it starts **TRIPPED (ILK_RESTARTED)** and stops the plant. It grants nothing until an operator reset (logged with the operator id).
 
 **Try it (QNX target):** `sh /system/truedraw/bin/td_start.sh test /system/truedraw/bin/test_phase_e F6`
 **Evidence (F6):**
@@ -103,6 +114,15 @@ SLM runs as `td_supervisor_t`, which is allowed `settypeid:controller_t` and not
 - the controller finds the order open in its hash-chained journal on Power-Safe `/data`, reconciles it against the plant **without motion**, and moves to **QUARANTINE**.
 
 The same holds after a simulated power cut (`tests/host/power_cut.sh`, 15/15).
+
+**Try it for the interlock:** `sh /system/truedraw/bin/td_start.sh test /system/truedraw/bin/test_ilk_loss`
+**Evidence (ILK-00..09):**
+- the controller stops the plunger itself (≤ 69 ms) and enters SAFE_STOP;
+- SLM brings the interlock back (≈ 2.1 s) as TRIPPED (ILK_RESTARTED);
+- a valid order gets no permit and no motion until the operator reset;
+- after the reset, the next order is RELEASED without restarting the cell.
+
+That last check caught a real bug: `/dev/arm` kept its connection to the dead interlock and refused the first move. It now reconnects once when the server is gone (ESRCH/EBADF), but never after a timeout.
 
 ---
 
