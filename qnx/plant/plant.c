@@ -85,7 +85,7 @@ static struct {
     /* vials */
     int32_t  diluent_vial_ul;
     int32_t  drug_vial_ul;
-    char     drug_bc[TD_BARCODE_LEN], diluent_bc[TD_BARCODE_LEN];
+    char     drug_bc[TD_BARCODE_LEN], diluent_bc[TD_BARCODE_LEN], spare_bc[TD_BARCODE_LEN];
     /* sash, counters */
     int      sash_closed;
     uint32_t motion_cmds, stop_cmds;
@@ -307,6 +307,7 @@ int main(int argc, char **argv)
             rep.force_mn = force_mn(); rep.sash_closed = (uint32_t)P.sash_closed;
             rep.motion_cmds = P.motion_cmds; rep.stop_cmds = P.stop_cmds; rep.t_ns = now;
             { int32_t q[2]; joints(now, q); rep.q1_mdeg = q[0]; rep.q2_mdeg = q[1]; }
+            rep.diluent_vial_ul = P.diluent_vial_ul; rep.drug_vial_ul = P.drug_vial_ul;
             MsgReply(rcvid, EOK, &rep, sizeof(rep));
             break;
         }
@@ -315,16 +316,18 @@ int main(int argc, char **argv)
             td_reply_prep(&rep, sizeof(rep), &msg.hdr);
             memcpy(rep.drug, P.drug_bc, TD_BARCODE_LEN);
             memcpy(rep.diluent, P.diluent_bc, TD_BARCODE_LEN);
+            memcpy(rep.spare, P.spare_bc, TD_BARCODE_LEN);
             MsgReply(rcvid, EOK, &rep, sizeof(rep));
             break;
         }
         case TD_MSG_LOAD_KIT:
             memcpy(P.drug_bc, msg.kit.drug, TD_BARCODE_LEN);       P.drug_bc[TD_BARCODE_LEN - 1] = 0;
             memcpy(P.diluent_bc, msg.kit.diluent, TD_BARCODE_LEN); P.diluent_bc[TD_BARCODE_LEN - 1] = 0;
+            memcpy(P.spare_bc, msg.kit.spare, TD_BARCODE_LEN); P.spare_bc[TD_BARCODE_LEN - 1] = 0;
             P.diluent_vial_ul = P.diluent_bc[0] ? DILUENT_VIAL_UL : 0;
             P.drug_vial_ul = 0;
             MsgReply(rcvid, EOK, &ack, sizeof(ack));
-            td_log("plant", "load_kit", "drug=\"%s\" diluent=\"%s\"", P.drug_bc, P.diluent_bc);
+            td_log("plant", "load_kit", "drug=\"%s\" diluent=\"%s\" spare=\"%s\"", P.drug_bc, P.diluent_bc, P.spare_bc);
             break;
         case TD_MSG_SET_SASH:
             P.sash_closed = msg.sash.closed ? 1 : 0;

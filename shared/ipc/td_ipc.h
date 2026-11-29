@@ -145,10 +145,13 @@ typedef struct {
     uint32_t stop_cmds;
     uint64_t t_ns;
     int32_t  q1_mdeg, q2_mdeg;  /* simulated SCARA joint angles (millidegrees), see qnx/plant/plant.c */
+    int32_t  diluent_vial_ul, drug_vial_ul;   /* liquid in the two kit vials (SIM TRUTH: a real cell could not see this) */
 } td_arm_status_rep_t;
 
-typedef struct { td_hdr_t hdr; int32_t status; uint32_t reserved2; char drug[TD_BARCODE_LEN]; char diluent[TD_BARCODE_LEN]; } td_kit_rep_t;
-typedef struct { td_hdr_t hdr; char drug[TD_BARCODE_LEN]; char diluent[TD_BARCODE_LEN]; } td_load_kit_req_t;
+/* Rack: drug slot, diluent slot (both part of the kit the order uses) and a SPARE slot: a stocked look-alike vial the
+ * arm never visits (empty string = slot empty). In the Lidocaine Test the lidocaine and NaCl vials swap places. */
+typedef struct { td_hdr_t hdr; int32_t status; uint32_t reserved2; char drug[TD_BARCODE_LEN]; char diluent[TD_BARCODE_LEN]; char spare[TD_BARCODE_LEN]; } td_kit_rep_t;
+typedef struct { td_hdr_t hdr; char drug[TD_BARCODE_LEN]; char diluent[TD_BARCODE_LEN]; char spare[TD_BARCODE_LEN]; } td_load_kit_req_t;
 typedef struct { td_hdr_t hdr; uint32_t closed; uint32_t reserved2; } td_set_sash_req_t;
 typedef struct { td_hdr_t hdr; uint32_t stuck; uint32_t reserved2; } td_set_plunger_fault_req_t;
 

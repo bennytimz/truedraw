@@ -1,7 +1,7 @@
 /*
  * tdctl: operator / test tool for the TrueDraw cell (runs on the QNX target).
  *   tdctl submit <order.txt>            submit an order to the rule engine (prints verdict + findings)
- *   tdctl kit <drug_barcode> <diluent_barcode>   load a (simulated) kit into the cell
+ *   tdctl kit <drug_barcode> <diluent_barcode> [spare_barcode]   load a (simulated) kit; spare = stocked look-alike vial in the rack
  *   tdctl sash open|closed              simulated cabinet sash
  *   tdctl plunger stuck|free            simulated plunger fault
  *   tdctl scale-fault none|dropout|drift [ug_per_s]   simulated load-cell fault
@@ -121,11 +121,12 @@ int main(int argc, char **argv)
             printf("finding rule=%s ref=%s msg=\"%s\"\n", rep.result.findings[i].rule_id, rep.result.findings[i].ref, rep.result.findings[i].msg);
         return rep.result.verdict == TD_VERDICT_PASS ? 0 : 3;
     }
-    if (!strcmp(cmd, "kit") && argc == 4) {
+    if (!strcmp(cmd, "kit") && (argc == 4 || argc == 5)) {       /* kit DRUG DILUENT [SPARE] */
         td_load_kit_req_t req;
         memset(&req, 0, sizeof(req));
         snprintf(req.drug, sizeof(req.drug), "%s", argv[2]);
         snprintf(req.diluent, sizeof(req.diluent), "%s", argv[3]);
+        if (argc == 5) snprintf(req.spare, sizeof(req.spare), "%s", argv[4]);
         return plant_simple(TD_MSG_LOAD_KIT, &req, sizeof(req));
     }
     if (!strcmp(cmd, "sash") && argc == 3) {

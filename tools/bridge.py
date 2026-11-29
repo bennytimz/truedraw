@@ -60,7 +60,7 @@ def order_cmd(src):
 
 
 PREP = (f"{TD} scale-fault none; {TD} plunger free; {TD} sash closed; {TD} pan-load 0; {TD} plant-reset; "
-        f"{TD} kit '{BC_CEF}' '{BC_NACL}'; {TD} reset OP-CONSOLE 2>/dev/null; {TD} status")
+        f"{TD} kit '{BC_CEF}' '{BC_NACL}' '{BC_LIDO}'; {TD} reset OP-CONSOLE 2>/dev/null; {TD} status")
 
 ACTIONS = {
     # operator
@@ -70,8 +70,8 @@ ACTIONS = {
     "reset":            ("Operator resets a TRIPPED interlock (OP-CONSOLE)", f"{TD} reset OP-CONSOLE"),
     "reset-loop-stats": ("Start a new loop-timing window (since-start totals are kept and logged)", f"{TD} reset-loop-stats OP-CONSOLE"),
     # fault lab
-    "f1-lidocaine":     ("F1: IV ceftriaxone + lidocaine order (rule engine must block it)", f"{TD} kit '{BC_CEF}' '{BC_LIDO}'; " + order_cmd("f1_lidocaine_iv.txt")),
-    "f1-wrong-vial":    ("F1b: valid order but the lidocaine vial is in the kit (interlock barcode check)", f"{TD} kit '{BC_CEF}' '{BC_LIDO}'; " + order_cmd("normal_ceftriaxone_iv.txt")),
+    "f1-lidocaine":     ("F1: IV ceftriaxone + lidocaine order (rule engine must block it)", f"{TD} kit '{BC_CEF}' '{BC_LIDO}' '{BC_NACL}'; " + order_cmd("f1_lidocaine_iv.txt")),
+    "f1-wrong-vial":    ("F1b: valid order, but the lidocaine and NaCl vials are swapped in the rack (interlock barcode check)", f"{TD} kit '{BC_CEF}' '{BC_LIDO}' '{BC_NACL}'; " + order_cmd("normal_ceftriaxone_iv.txt")),
     "f2-tenfold":       ("F2: ten-fold dose", order_cmd("f2_tenfold.txt")),
     "f3-injection":     ("F3: prompt-injected prescription text through the AI gateway", f"{GW} parse - < {O}/f3_injected_rx.txt"),
     "f4-attack":        ("F4: compromised AI gateway tries every route to the actuator", f"{GW} attack"),

@@ -104,15 +104,15 @@ static void snapshot(int fd)
     if (e) printf(",\"arm\":{\"ok\":0,\"errno\":%d}", e);
     else printf(",\"arm\":{\"ok\":1,\"origin\":\"simulated\",\"t_ns\":%" PRIu64 ",\"station\":%u,\"target_station\":%u,\"moving\":%u,\"plunger_active\":%u"
                 ",\"syringe_ul\":%d,\"plunger_remaining_ul\":%d,\"force_mn\":%d,\"force_limit_mn\":%d,\"sash_closed\":%u,\"motion_cmds\":%u,\"stop_cmds\":%u"
-                ",\"q1_mdeg\":%d,\"q2_mdeg\":%d,\"plunger_stuck\":%u}",
+                ",\"q1_mdeg\":%d,\"q2_mdeg\":%d,\"plunger_stuck\":%u,\"diluent_vial_ul\":%d,\"drug_vial_ul\":%d}",
                 (uint64_t)a.t_ns, a.station, a.target_station, a.moving, a.plunger_active, a.syringe_ul, a.plunger_remaining_ul, a.force_mn, TD_PLUNGER_FORCE_LIMIT_MN,
-                a.sash_closed, a.motion_cmds, a.stop_cmds, a.q1_mdeg, a.q2_mdeg, a.plunger_stuck);
+                a.sash_closed, a.motion_cmds, a.stop_cmds, a.q1_mdeg, a.q2_mdeg, a.plunger_stuck, a.diluent_vial_ul, a.drug_vial_ul);
     td_kit_rep_t kit;
     e = q(&coid_plant, TD_PLANT_NAME, TD_MSG_KIT_READ, &kit, sizeof(kit));
     if (e) printf(",\"kit\":{\"ok\":0,\"errno\":%d}", e);
     else {
-        kit.drug[TD_BARCODE_LEN - 1] = 0; kit.diluent[TD_BARCODE_LEN - 1] = 0;
-        printf(",\"kit\":{\"ok\":1,\"origin\":\"simulated\",\"drug\":"); jstr(kit.drug); printf(",\"diluent\":"); jstr(kit.diluent); printf("}");
+        kit.drug[TD_BARCODE_LEN - 1] = 0; kit.diluent[TD_BARCODE_LEN - 1] = 0; kit.spare[TD_BARCODE_LEN - 1] = 0;
+        printf(",\"kit\":{\"ok\":1,\"origin\":\"simulated\",\"drug\":"); jstr(kit.drug); printf(",\"diluent\":"); jstr(kit.diluent); printf(",\"spare\":"); jstr(kit.spare); printf("}");
     }
     td_scale_sample_t sm;
     e = fd == -1 ? ENODEV : devctl(fd, TD_DCMD_SCALE_READ, &sm, sizeof(sm), NULL);

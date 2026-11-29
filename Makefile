@@ -40,6 +40,7 @@ $(HB)/test_%: tests/unit/test_%.c $(SHARED) $(CORE) $(HDRS) | $(HB)
 test-host: $(UNIT_TESTS)
 	@set -e; for t in $^; do $$t; done
 	python3 tests/host/test_geometry.py
+	python3 tests/host/test_console_constants.py
 	python3 tests/host/test_qr.py     # skips (exit 0) unless zxing-cpp and pillow are installed: it decodes the QR with an independent decoder
 
 # ---------- QNX ----------
