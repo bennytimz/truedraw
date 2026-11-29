@@ -12,11 +12,13 @@ export type Ilk = {
 export type Arm = {
   ok: 1; origin: "simulated"; t_ns: number; station: number; target_station: number; moving: number; plunger_active: number;
   syringe_ul: number; plunger_remaining_ul: number; force_mn: number; sash_closed: number; motion_cmds: number; stop_cmds: number;
+  q1_mdeg: number; q2_mdeg: number; plunger_stuck: number;   // simulated SCARA joints (qnx/plant/plant.c); plunger_stuck is SIM TRUTH
 };
+export type Kit = { ok: 1; origin: "simulated"; drug: string; diluent: string };
 export type Scale = { ok: 1; origin: "simulated"; seq: number; mass_ug: number; age_ns: number; valid: number; stale: number; fault: number; fails: number };
 export type Telemetry = {
   v?: number; t_ns?: number; rx_ms?: number; link: "up" | "down";
-  ctrl?: Ctrl | Down; ilk?: Ilk | Down; arm?: Arm | Down; scale?: Scale | Down;
+  ctrl?: Ctrl | Down; ilk?: Ilk | Down; arm?: Arm | Down; scale?: Scale | Down; kit?: Kit | Down;
 };
 export type ActionResult = { action: string; label: string; rc: number; output: string; findings: Record<string, string>[]; ms: number; at: number };
 export type Order = Record<string, string> & { file: string; comment: string };

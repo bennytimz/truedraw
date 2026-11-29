@@ -21,7 +21,18 @@ TrueDraw telemetry bridge (host side, Zone C). Python standard library only.
   checks that the certificate's journal record still has the hash printed in the QR code, and shows the
   certificate and the order's full event timeline.
 
-Listens on 127.0.0.1 only.
+Listens on 127.0.0.1 by default.
+
+READ-ONLY MODE (for a phone or any other device on the local network):
+  tools/bridge.py --readonly --bind <this machine's WSL address> --port 8081
+  - POST /api/action is refused (403) for EVERY action and the command code path never runs: the process holds no
+    ssh command that can change the cell. /api/actions lists nothing and /api/mode reports readonly=true, so the
+    console shows a banner and disables its buttons.
+  - What remains is telemetry (/api/stream), the journal replay (/api/replay, /audit/...; rate-limited, no ssh error
+    text) and the static console. The telemetry command is itself READ-ONLY on the QNX side: the td_telemetry_t
+    security type is refused every command by the kernel policy (tests TEL-01..06).
+  - At most 8 concurrent telemetry streams. No cookies, no sessions, no authentication: anyone on the same Wi-Fi who
+    can reach the port can WATCH. Use it only on a network you trust (see docs/evidence/phone-access.md).
 """
 import argparse, html, json, os, queue, re, subprocess, sys, threading, time
 from urllib.parse import urlsplit, parse_qs
@@ -72,7 +83,21 @@ ACTIONS = {
     "clear-faults":     ("Clear injected faults (scale, plunger, sash, pan)", f"{TD} scale-fault none; {TD} plunger free; {TD} sash closed; {TD} pan-load 0"),
 }
 
-clients, clients_lock = set(), threading.Lock()
+READONLY = False
+MAX_CLIENTS_READONLY = 8
+clients, clients_lock = {}, threading.Lock()   # stream queue -> viewer address
+_replay_cache = {"t": 0.0, "text": None, "err": None}
+_replay_lock = threading.Lock()
+
+
+def fetch_journal(max_age_s=2.0):
+    """Journal text from the target (ssh cat), at most one fetch per max_age_s: many viewers must not turn into many ssh calls."""
+    with _replay_lock:
+        now = time.time()
+        if _replay_cache["text"] is None or now - _replay_cache["t"] > max_age_s:
+            r = subprocess.run(SSH + [f"cat {replay.JPATH}"], capture_output=True, text=True, timeout=20)
+            _replay_cache.update(t=now, text=r.stdout if r.returncode == 0 else None, err=r.stderr[-300:] if r.returncode else None)
+        return _replay_cache["text"], _replay_cache["err"]
 last_line = {"link": "down"}
 
 
@@ -128,9 +153,14 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, fmt, *a):
         sys.stderr.write("bridge: " + fmt % a + "\n")
 
+    def _common_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+
     def _json(self, obj, code=200):
         b = json.dumps(obj).encode()
         self.send_response(code)
+        self._common_headers()
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(b)))
@@ -139,14 +169,25 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?")[0]
+        if path == "/api/mode":
+            with clients_lock:
+                addrs = list(clients.values())
+            own = {self.server.server_address[0], "127.0.0.1", "::1"}
+            # remote = connections that did not come from this machine itself (a phone arrives through the Windows
+            # port forward, so it shows up as the Windows host address, not as loopback or WSL's own address)
+            return self._json({"readonly": READONLY, "viewers": len(addrs), "viewers_remote": sum(1 for a in addrs if a not in own)})
         if path == "/api/stream":
+            with clients_lock:
+                if READONLY and len(clients) >= MAX_CLIENTS_READONLY:
+                    return self._json({"error": "too many viewers"}, 503)
             self.send_response(200)
+            self._common_headers()
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             q = queue.Queue(maxsize=50)
             with clients_lock:
-                clients.add(q)
+                clients[q] = self.client_address[0]
             try:
                 self.wfile.write(f"data: {json.dumps(last_line)}\n\n".encode())
                 self.wfile.flush()
@@ -161,9 +202,11 @@ class H(BaseHTTPRequestHandler):
                 pass
             finally:
                 with clients_lock:
-                    clients.discard(q)
+                    clients.pop(q, None)
             return
         if path == "/api/actions":
+            if READONLY:
+                return self._json([])
             return self._json([{"action": k, "label": v[0]} for k, v in ACTIONS.items()])
         if path == "/api/orders":
             d = os.path.join(ROOT, "data", "orders")
@@ -176,16 +219,18 @@ class H(BaseHTTPRequestHandler):
         if path.startswith("/audit/"):
             return self._audit(path[len("/audit/"):], parse_qs(urlsplit(self.path).query).get("h", [""])[0])
         if path == "/api/replay":
-            r = subprocess.run(SSH + [f"cat {replay.JPATH}"], capture_output=True, text=True, timeout=20)
-            if r.returncode != 0:
-                return self._json({"error": "journal not readable", "stderr": r.stderr[-300:]}, 502)
-            recs, ok, bad = replay.parse(r.stdout)
+            text, err = fetch_journal()
+            if text is None:
+                return self._json({"error": "journal not readable", **({} if READONLY else {"stderr": err})}, 502)
+            recs, ok, bad = replay.parse(text)
             return self._json(replay.build(recs, ok, bad))
         return self._static(path)
 
     def _html(self, body, code=200):
         b = body.encode()
         self.send_response(code)
+        self._common_headers()
+        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:")
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(b)))
@@ -195,10 +240,10 @@ class H(BaseHTTPRequestHandler):
     def _audit(self, cid, h):
         if not re.fullmatch(r"TD-[0-9A-F]{8}-\d{6}", cid) or (h and not re.fullmatch(r"(0x)?[0-9a-f]{16}", h)):
             return self._html("<p>Not a TrueDraw certificate id.</p>", 400)
-        r = subprocess.run(SSH + [f"cat {replay.JPATH}"], capture_output=True, text=True, timeout=20)
-        if r.returncode != 0:
+        text, _ = fetch_journal()
+        if text is None:
             return self._html("<p>Journal not readable: the QNX target is not reachable from this bridge.</p>", 502)
-        data = replay.build(*replay.parse(r.stdout))
+        data = replay.build(*replay.parse(text))
         o, c = next(((o, c) for o in data["orders"] for c in o["certificates"] if c["certificate_id"] == cid), (None, None))
         if not o:
             return self._html(f"<p>No certificate {html.escape(cid)} in this cell's journal.</p>", 404)
@@ -231,6 +276,9 @@ class H(BaseHTTPRequestHandler):
                  ".json": "application/json", ".png": "image/png"}.get(os.path.splitext(full)[1], "application/octet-stream")
         b = open(full, "rb").read()
         self.send_response(200)
+        self._common_headers()
+        if ctype == "text/html":
+            self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'")
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(b)))
         self.end_headers()
@@ -239,6 +287,8 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path != "/api/action":
             return self._json({"error": "not found"}, 404)
+        if READONLY:
+            return self._json({"error": "read-only bridge: this view cannot command the cell"}, 403)
         if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
             return self._json({"error": "json only"}, 415)
         try:
@@ -263,14 +313,20 @@ class H(BaseHTTPRequestHandler):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8080)
+    ap.add_argument("--bind", default="127.0.0.1", help="address to listen on (default loopback only)")
+    ap.add_argument("--readonly", action="store_true", help="telemetry + replay only; refuse every command")
     ap.add_argument("--period-ms", type=int, default=100)
     ap.add_argument("--static", default=os.path.join(ROOT, "console", "dist"))
     a = ap.parse_args()
+    global READONLY
+    READONLY = a.readonly
+    if a.bind not in ("127.0.0.1", "localhost", "::1") and not a.readonly:
+        sys.exit("bridge: refusing to listen beyond loopback without --readonly (the command endpoint must not be reachable from the network)")
     threading.Thread(target=telemetry_loop, args=(a.period_ms,), daemon=True).start()
-    srv = ThreadingHTTPServer(("127.0.0.1", a.port), H)
+    srv = ThreadingHTTPServer((a.bind, a.port), H)
     srv.static_dir = a.static if os.path.isdir(a.static) else None
     srv.daemon_threads = True
-    print(f"bridge: http://127.0.0.1:{a.port}/  (telemetry {a.period_ms} ms, static={srv.static_dir})", flush=True)
+    print(f"bridge: http://{a.bind}:{a.port}/ {'READ-ONLY ' if READONLY else ''}(telemetry {a.period_ms} ms, static={srv.static_dir})", flush=True)
     srv.serve_forever()
 
 

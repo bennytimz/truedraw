@@ -20,11 +20,15 @@ export default function App() {
   useEffect(() => { const f = () => setScreenState(fromHash()); addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
   const { t, ageMs } = useTelemetry();
   const [orders, setOrders] = useState<Order[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [busy0, setBusy] = useState(false);
+  const [readonly, setReadonly] = useState(false);
+  useEffect(() => { fetch("/api/mode").then((r) => r.json()).then((j) => setReadonly(!!j.readonly)).catch(() => undefined); }, []);
+  const busy = busy0 || readonly;   // a read-only bridge refuses every command: buttons stay disabled
   const [history, setHistory] = useState<ActionResult[]>([]);
   useEffect(() => { fetch("/api/orders").then((r) => r.json()).then(setOrders).catch(() => setOrders([])); }, []);
   const stale = t.link !== "up" || ageMs > STALE_MS;
   const run = async (a: string) => {
+    if (readonly) return;
     setBusy(true);
     try { const r = await runAction(a); setHistory((h) => [...h.slice(-30), r]); } finally { setBusy(false); }
   };
@@ -45,6 +49,7 @@ export default function App() {
           </span>
         </div>
       </header>
+      {readonly && <div className="ro-banner" role="status">Read-only view. This bridge shows live telemetry only; it cannot command the cell. Orders and fault injection are disabled here.</div>}
       <main>
         {screen === "Order queue" && <Queue orders={orders} t={t} stale={stale} run={run} busy={busy} last={last} />}
         {screen === "Verify" && <Verify orders={orders} run={run} busy={busy} last={last} rx={rx} />}
