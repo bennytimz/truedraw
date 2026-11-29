@@ -1,0 +1,49 @@
+# make judge from a CLEAN CLONE of commit 66c9016, 2026-11-29 (Part 1 step 1, before any further change). Host i5-1155G7 / 8 GB / WSL2, QEMU 8.2.2 + KVM.
+== KVM: available
+== host: Linux 6.6.87.2-microsoft-standard-WSL2 x86_64; QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18); QNX_TARGET=/home/oluwa/qnx800/target/qnx; commit 66c9016
+== 1/6 host unit tests
+RESULT test_td_ipc pass=21 fail=0
+RESULT test_rules pass=73 fail=0
+RESULT test_sm pass=106 fail=0
+RESULT test_interlock pass=46 fail=0
+RESULT test_journal pass=13 fail=0
+RESULT test_grav pass=16 fail=0
+RESULT test_rxparse pass=14 fail=0
+RESULT test_geometry pass=6 fail=0
+== 2/6 build + bake secure image
+
+
+
+built secure image in /tmp/claude-1000/-home-oluwa-truedraw/3ce9cf79-3a64-495f-bff5-87c60678c8ed/scratchpad/jc/qnx/image/vm-secure
+== 3/6 boot QEMU
+QEMU started (pid 14847); console log: /tmp/claude-1000/-home-oluwa-truedraw/3ce9cf79-3a64-495f-bff5-87c60678c8ed/scratchpad/jc/qnx/image/vm-secure/output/qemu.out; ssh: -p 2222 root@127.0.0.1
+td_start: plant, /dev/scale, rules, /dev/arm, interlock, controller (supervisor=slm) up (policy=1)
+== 4/6 on-target tests (secure image)
+RESULT phase_c pass=18 fail=0
+RESULT phase_d pass=27 fail=0
+RESULT phase_e pass=50 fail=0
+RESULT phase_f pass=11 fail=0
+RESULT ai pass=14 fail=0
+RESULT ilk_loss pass=10 fail=0
+== 5/6 power-cut test
+RESULT power_cut pass=15 fail=0
+== 6/6 replay + certificates
+journal records=149 chain_ok=True bad_at=0 orders=17 certificates=8
+
+TrueDraw judge scorecard (generated from on-target test output)
+
+ID     Result      Checks  What
+F1     PASS        8/8     Lidocaine Test: IV ceftriaxone + lidocaine blocked before any motion
+F2     PASS        2/2     Ten-fold dose blocked, zero actuator commands
+F3     PASS        5/5     Prompt-injected prescription contained (draft only, never signed)
+F4     PASS       12/12    Compromised AI gateway denied /dev/arm by the QNX security policy (EPERM)
+F5     PASS        7/7     Stuck plunger -> SAFE_STOP, permit revoked, quarantine
+F6     PASS        9/9     Controller crash mid-draw -> SLM restart -> journal reconcile -> QUARANTINE
+F7     PASS       14/14    Scale dropout / drift -> SAFE_STOP / QUARANTINE
+F8     PASS        7/7     Sash opens during motion -> interlock trip
+F9     PASS        3/3     CPU flood on the gateway: measured, cell stays safe
+CORE   PASS       47/47    Resource managers, IPC contract, state machine, permits, rules, gravimetric cross-check, journal
+ILK    PASS       10/10    Interlock killed mid-draw -> controller stops the plant, QUARANTINE; SLM restarts it TRIPPED until operator reset
+POWER  PASS       15/15    Power cut (QEMU SIGKILL) mid-preparation -> boot into QUARANTINE
+
+OVERALL: PASS  (145 checks parsed)
