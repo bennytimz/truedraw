@@ -15,13 +15,13 @@ QCFLAGS     ?= -Vgcc_ntox86_64 -std=gnu11 -Wall -Wextra -Werror -O2 -g
 INC      := -Ishared/ipc -Iqnx/lib -Icore
 SHARED   := shared/ipc/td_ipc.c
 HDRS     := $(wildcard core/*.h shared/ipc/*.h qnx/lib/*.h tests/unit/*.h)
-CORE     := core/td_order.c core/td_druglib.c core/td_rules.c core/td_sm.c core/td_interlock.c
+CORE     := core/td_order.c core/td_druglib.c core/td_rules.c core/td_sm.c core/td_interlock.c core/td_journal.c
 QNXLIB   := qnx/lib/td_qnx.c qnx/lib/td_server.c
 
 HB := build/host
 QB := build/qnx
 
-UNIT_TESTS := $(HB)/test_td_ipc $(HB)/test_rules $(HB)/test_sm $(HB)/test_interlock
+UNIT_TESTS := $(HB)/test_td_ipc $(HB)/test_rules $(HB)/test_sm $(HB)/test_interlock $(HB)/test_journal
 QNX_BINS   := $(QB)/plant $(QB)/scale_resmgr $(QB)/td_telemetry $(QB)/test_phase_c $(QB)/cpuprobe \
               $(QB)/arm_resmgr $(QB)/interlock $(QB)/rules $(QB)/controller $(QB)/tdctl $(QB)/test_phase_d \
               $(QB)/gateway $(QB)/test_phase_e

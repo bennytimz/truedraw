@@ -8,6 +8,10 @@
  * - The controller holds a permit but cannot validate or extend it: /dev/arm asks the interlock.
  * - Every transition goes through td_sm_go(); rejected transitions are counted and logged.
  * - It never auto-resumes: safety states wait for an operator ACK, then reconcile.
+ * - Journal (core/td_journal.c, on /data = Power-Safe qnx6): "begin" is made durable BEFORE the first motion of
+ *   an order, every later transition is recorded, "end" closes it. After a crash and restart (SLM supervises
+ *   this process), an open order in the journal sends the controller to FAULT -> automatic reconciliation
+ *   (no motion) -> QUARANTINE, which needs an operator. Motion never resumes from the journal.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -28,6 +32,10 @@
 #include "td_arm_dev.h"
 #include "td_scale_dev.h"
 #include "td_interlock.h"
+#include "td_journal.h"
+#include <sys/stat.h>
+
+#define TD_JOURNAL_PATH TD_VAR "/journal/controller.jnl"
 
 #define MS UINT64_C(1000000)
 #define PLUNGER_RATE_UL_S   5000
@@ -40,6 +48,7 @@
 
 static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
 static td_sm_t SM;
+static td_journal_t J = { .fd = -1 };
 static struct {
     int      arm_fd, scale_fd, rules, ilk;
     uint32_t seq;
@@ -56,6 +65,9 @@ static struct {
     int      step;
     uint64_t step_start_ns, state_entry_ns, next_poll_ns;
     int      cmd_sent;
+    int      begun;               /* journal has an open "begin" for the current order */
+    int      post_restart;        /* journal showed an interrupted order at start-up */
+    int      idle_blocked_logged;
     int32_t  plunger_target_ul;   /* syringe volume a plunger step must reach to count as done */
     td_arm_dev_status_t arm;
     int      arm_ok;
@@ -94,6 +106,9 @@ static void go(uint32_t to, const char *reason)
     C.state_entry_ns = C.step_start_ns = td_now_ns();
     td_log("controller", "transition", "from=%s to=%s order=%s reason=\"%s\"", td_state_str(from), td_state_str(to),
            C.have_order ? C.order.order_id : "-", reason);
+    if (C.begun && td_journal_append(&J, td_now_ns(), "ev=state order=%s from=%s to=%s syringe_ul=%d station=%u reason=\"%.120s\"",
+                                     C.order.order_id, td_state_str(from), td_state_str(to), C.arm.syringe_ul, C.arm.station, reason) == -1)
+        td_log("controller", "journal_error", "op=state errno=%d (%s)", errno, strerror(errno));
     snprintf(C.last_event, sizeof(C.last_event), "%s->%s %s", td_state_str(from), td_state_str(to), reason);
 }
 
@@ -134,10 +149,20 @@ static void arm_stop(const char *why)
     event("arm_stop", "why=\"%s\" result=%d", why, r);
 }
 
+static void journal_end(const char *outcome)
+{
+    if (!C.begun) return;
+    if (td_journal_append(&J, td_now_ns(), "ev=end order=%s outcome=%s state=%s syringe_ul=%d", C.order.order_id, outcome,
+                          td_state_str(SM.state), C.arm.syringe_ul) == -1)
+        td_log("controller", "journal_error", "op=end errno=%d (%s)", errno, strerror(errno));
+    C.begun = 0;
+}
+
 /* Consume the interlock approval of an order the controller is abandoning (refused/quarantined). */
 static void abandon_order(void)
 {
     if (!C.have_order) return;
+    journal_end(SM.state == TD_ST_QUARANTINE ? "QUARANTINED" : "ABANDONED");
     td_ilk_rep_t rep;
     uint64_t h = C.res.order_hash;
     if (h) send_ilk(TD_MSG_DISARM, &h, sizeof(h), &rep, sizeof(td_order_hash_req_t));
@@ -220,7 +245,26 @@ static void tick(uint64_t now)
         if (C.arm_fd == -1) C.arm_fd = open(TD_ARM_PATH, O_RDWR);
         td_scale_sample_t s;
         int scale_ok = read_scale(&s) == EOK && s.flags == TD_SCALE_F_VALID;
-        if (C.arm_ok && scale_ok && conn(&C.rules, TD_RULES_NAME) != -1 && conn(&C.ilk, TD_ILK_NAME) != -1) go(TD_ST_HOMING, "self-test ok");
+        if (C.arm_ok && scale_ok && conn(&C.rules, TD_RULES_NAME) != -1 && conn(&C.ilk, TD_ILK_NAME) != -1) {
+            if (J.fd == -1) { go(TD_ST_FAULT, "journal unavailable: no preparation without a durable record"); break; }
+            if (J.open_order || !J.chain_ok) {
+                /* Restarted with an order still open (or a damaged journal): recover state, never resume. */
+                C.have_order = 1;
+                memset(&C.order, 0, sizeof(C.order));
+                snprintf(C.order.order_id, sizeof(C.order.order_id), "%s", J.open_order ? J.order_id : "UNKNOWN");
+                C.res.order_hash = J.open_order ? J.order_hash : 0;
+                C.begun = J.open_order;
+                C.post_restart = 1;
+                char why[120];
+                snprintf(why, sizeof(why), "restart: journal %s order %s last state %s", J.chain_ok ? "has open" : "DAMAGED,",
+                         C.order.order_id, J.open_order ? J.last_state : "?");
+                event("restart_detected", "journal_records=%" PRIu64 " chain_ok=%d bad_at=%" PRIu64 " open_order=%d order_hash=0x%016" PRIx64,
+                      J.n_records, J.chain_ok, J.bad_at, J.open_order, J.order_hash);
+                go(TD_ST_FAULT, why);
+                break;
+            }
+            go(TD_ST_HOMING, "self-test ok");
+        }
         else if (now - C.state_entry_ns > 10000 * MS) go(TD_ST_FAULT, "self-test failed: devices/services unavailable");
         break;
     }
@@ -230,6 +274,15 @@ static void tick(uint64_t now)
         else go(TD_ST_FAULT, "arm not at home or syringe not empty: manual homing required");
         break;
     case TD_ST_IDLE:
+        /* A new preparation starts only from a known physical state: arm home, syringe empty. */
+        if (!(C.arm_ok && C.arm.station == TD_STN_HOME && C.arm.syringe_ul == 0 && !C.arm.moving)) {
+            if (!C.idle_blocked_logged) {
+                event("idle_blocked", "station=%u syringe_ul=%d: remove syringe and home the arm before the next order", C.arm.station, C.arm.syringe_ul);
+                C.idle_blocked_logged = 1;
+            }
+            break;
+        }
+        C.idle_blocked_logged = 0;
         if (now >= C.next_poll_ns) {
             C.next_poll_ns = now + 100 * MS;
             if (conn(&C.rules, TD_RULES_NAME) == -1) break;
@@ -279,6 +332,17 @@ static void tick(uint64_t now)
             C.permit.order_hash = rep.order_hash;
             C.permit.permit_seq = rep.permit_seq;
             event("armed", "permit_seq=%u", rep.permit_seq);
+            /* The order must be durably journaled BEFORE the first motion. */
+            if (td_journal_append(&J, td_now_ns(), "ev=begin order=%s hash=0x%016" PRIx64 " permit_seq=%u product=%s diluent=%s dose_mg=%d final_volume_ul=%d",
+                                  C.order.order_id, C.res.order_hash, rep.permit_seq, C.order.product_id, C.order.diluent_id,
+                                  C.order.dose_mg, C.order.final_volume_ul) == -1) {
+                char why[96];
+                snprintf(why, sizeof(why), "journal write failed (%s): no motion without a durable record", strerror(errno));
+                abandon_order();
+                go(TD_ST_INHIBITED, why);
+                break;
+            }
+            C.begun = 1;
             go(TD_ST_RECONSTITUTE, "interlock ARMED: kit verified by interlock");
         } else {
             char rs[160];
@@ -361,6 +425,7 @@ static void tick(uint64_t now)
         send_ilk(TD_MSG_DISARM, &h, sizeof(h), &rep, sizeof(td_order_hash_req_t));
         memset(&C.permit, 0, sizeof(C.permit));
         go(TD_ST_RELEASED, "released (simulation: automatic release after all gates)");
+        journal_end("RELEASED");
         break;
     }
     case TD_ST_RELEASED:
@@ -379,6 +444,16 @@ static void tick(uint64_t now)
     case TD_ST_SAFE_STOP:
     case TD_ST_FAULT:
     case TD_ST_ESTOP:
+        if (SM.state == TD_ST_FAULT && C.post_restart) {
+            /* Reconciliation itself never moves anything, so it may start without an operator; its result
+             * (QUARANTINE) still needs one. */
+            C.post_restart = 0;
+            if (td_journal_append(&J, td_now_ns(), "ev=recover order=%s last_state=%s physical_station=%u physical_syringe_ul=%d",
+                                  C.order.order_id, J.last_state, C.arm.station, C.arm.syringe_ul) == -1)
+                td_log("controller", "journal_error", "op=recover errno=%d (%s)", errno, strerror(errno));
+            go(TD_ST_RECOVERY_RECONCILIATION, "post-restart reconciliation (automatic, no motion)");
+            break;
+        }
         if (C.ack_pending) {
             C.ack_pending = 0;
             char why[80];
@@ -390,7 +465,8 @@ static void tick(uint64_t now)
         /* Never resume. If anything is in the syringe or the preparation was interrupted, quarantine it. */
         if (!C.arm_ok) break;
         if (C.arm.syringe_ul > 0 || C.have_order) {
-            event("reconcile", "syringe_ul=%d interrupted_order=%d -> quarantine", C.arm.syringe_ul, C.have_order);
+            event("reconcile", "journal_last_state=%s physical: station=%u syringe_ul=%d moving=%u interrupted_order=%d -> quarantine",
+                  J.open_order ? J.last_state : "-", C.arm.station, C.arm.syringe_ul, C.arm.moving, C.have_order);
             go(TD_ST_QUARANTINE, "preparation state uncertain or partial: quarantined");
         } else {
             go(TD_ST_IDLE, "reconciled: nothing in progress");
@@ -463,6 +539,13 @@ int main(int argc, char **argv)
     struct sched_param sp = { .sched_priority = C.prio };
     int pr = pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
     td_identity_init("controller");
+    mkdir(TD_VAR, 0755);
+    mkdir(TD_VAR "/journal", 0750);
+    if (td_journal_open(&J, TD_JOURNAL_PATH) == -1)
+        td_log("controller", "journal_error", "op=open path=%s errno=%d (%s)", TD_JOURNAL_PATH, errno, strerror(errno));
+    else
+        td_log("controller", "journal_open", "path=%s records=%" PRIu64 " chain_ok=%d bad_at=%" PRIu64 " open_order=%d order=%s last_state=%s",
+               TD_JOURNAL_PATH, J.n_records, J.chain_ok, J.bad_at, J.open_order, J.open_order ? J.order_id : "-", J.open_order ? J.last_state : "-");
     td_log("controller", "start", "period_ms=%" PRIu64 " policy=SCHED_FIFO priority=%d setsched=%d", C.period_ns / MS, C.prio, pr);
 
     struct timespec next;

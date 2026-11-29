@@ -18,6 +18,10 @@
  *      permit (TRIPPED), that motion stopped and nothing more reached the plant, that recovery never
  *      resumes (operator ack -> RECOVERY_RECONCILIATION -> QUARANTINE), and that re-arming needs an
  *      operator reset of the interlock.
+ *
+ * F6 - controller crash (SIGKILL) mid-DRAW: the interlock trips on heartbeat loss and stops the plant; QNX SLM
+ *      restarts the controller; the restarted controller finds the open order in its journal (Power-Safe /data),
+ *      reconciles WITHOUT motion and QUARANTINES; it never resumes. An operator closes it; the next order works.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -36,6 +40,7 @@
 #include "td_arm_dev.h"
 #include "td_sm.h"
 #include "td_interlock.h"
+#include "td_journal.h"
 
 #define D TD_HOME
 #define MS UINT64_C(1000000)
@@ -345,6 +350,92 @@ static void fault_case(const char *id, const char *what, fx_t fx, const char *in
           "tripped_before_reset=%d reset_rc=%d ilk=%s state=%s", still_tripped, rc, td_ilk_state_str(s3.ilk.ilk_state), st(&s3));
 }
 
+static int ctrl_pid(void)
+{
+    char out[256];
+    run(out, sizeof(out), "slay -p controller 2>/dev/null");   /* prints the pid; exit status is not 0 on success */
+    int pid = atoi(out);
+    return pid > 0 ? pid : -1;
+}
+
+static void f6(void)
+{
+    char d[200], rs[160], out[1024];
+    snap_t s0, s1, s2, s3;
+    int clean = clean_cell();
+    check(clean, "F6-00", "precondition: clean cell", "%s", "");
+    if (!clean) return;
+    int pid0 = ctrl_pid();
+    int rc = submit_normal("ORD-F6");
+    int reached = wait_any("DRAW", 30000, &s0);
+    check(rc == 0 && reached && s0.ilk.ilk_state == TD_ILK_ARMED && pid0 > 0, "F6-01", "valid order reaches DRAW with the interlock ARMED",
+          "rc=%d state=%s ilk=%s controller_pid=%d", rc, st(&s0), td_ilk_state_str(s0.ilk.ilk_state), pid0);
+    if (!reached) return;
+    /* kill while the plunger is actually drawing */
+    uint64_t pend = td_now_ns() + 5000 * MS;
+    do { s0 = snap(); if (s0.arm.plunger_active) break; usleep(5000); } while (td_now_ns() < pend);
+    usleep(200000);
+    s0 = snap();
+    uint64_t t_kill = td_now_ns();
+    run(out, sizeof(out), "slay -s KILL controller 2>&1");
+
+    /* Interlock: heartbeat loss -> TRIPPED, plant STOP */
+    uint64_t end = td_now_ns() + 2000 * MS;
+    td_ilk_rep_t ilk;
+    memset(&ilk, 0, sizeof(ilk));
+    do { if (ask(TD_ILK_NAME, TD_MSG_ILK_STATUS, &ilk, sizeof(ilk)) == 0 && ilk.ilk_state == TD_ILK_TRIPPED) break; usleep(5000); } while (td_now_ns() < end);
+    uint64_t t_trip = td_now_ns();
+    td_arm_dev_status_t a1;
+    memset(&a1, 0, sizeof(a1));
+    arm_status(&a1);
+    check(ilk.ilk_state == TD_ILK_TRIPPED && (ilk.reasons & TD_ILK_R_HB_STALE) && !a1.moving && !a1.plunger_active, "F6-02",
+          "controller killed mid-draw: interlock detects heartbeat loss, revokes the permit and stops the plant",
+          "plunger_before=%u ilk=%s reasons=%s trip_ms<=%" PRIu64 " moving=%u plunger=%u syringe_ul=%d", s0.arm.plunger_active,
+          td_ilk_state_str(ilk.ilk_state), td_ilk_reason_str(ilk.reasons, rs, sizeof(rs)), (t_trip - t_kill) / MS, a1.moving,
+          a1.plunger_active, a1.syringe_ul);
+
+    /* SLM restarts the controller */
+    int pid1 = -1;
+    end = td_now_ns() + 8000 * MS;
+    do { pid1 = ctrl_pid(); if (pid1 > 0 && pid1 != pid0) break; usleep(50000); } while (td_now_ns() < end);
+    uint64_t t_restart = td_now_ns();
+    check(pid1 > 0 && pid1 != pid0, "F6-03", "QNX SLM restarted the controller (new process)", "pid %d -> %d restart_ms<=%" PRIu64,
+          pid0, pid1, (t_restart - t_kill) / MS);
+
+    /* Restarted controller: journal shows the open order -> automatic reconciliation (no motion) -> QUARANTINE */
+    int q = wait_any("QUARANTINE", 8000, &s1);
+    check(q && !strcmp(s1.ctrl.order_id, "ORD-F6"), "F6-04", "restarted controller finds ORD-F6 open in its journal and QUARANTINES it (no resume)",
+          "state=%s order=%s last=\"%s\"", st(&s1), s1.ctrl.order_id, s1.ctrl.last_event);
+    run(out, sizeof(out), "grep -E 'journal_open|restart_detected|reconcile' " TD_VAR "/log/controller.log | tail -n 3");
+    check(strstr(out, "open_order=1 order=ORD-F6") && strstr(out, "restart_detected") && strstr(out, "reconcile"), "F6-05",
+          "evidence: journal_open open_order=1, restart_detected, reconcile (journal vs physical) logged", "log=%s", out);
+    usleep(1000000);
+    s2 = snap();
+    check(s2.arm.plant_motion_cmds == a1.plant_motion_cmds && s2.arm.motion_cmds_received == a1.motion_cmds_received &&
+          !strcmp(st(&s2), "QUARANTINE") && s2.ilk.ilk_state == TD_ILK_TRIPPED, "F6-06",
+          "no motion command since the crash; stays QUARANTINED; interlock stays TRIPPED",
+          "plant_motion %u->%u drv_received %" PRIu64 "->%" PRIu64 " state=%s ilk=%s", a1.plant_motion_cmds, s2.arm.plant_motion_cmds,
+          (uint64_t)a1.motion_cmds_received, (uint64_t)s2.arm.motion_cmds_received, st(&s2), td_ilk_state_str(s2.ilk.ilk_state));
+
+    /* Operator closes the quarantine: journal records the end; the order is not re-armable */
+    tdctl(NULL, 0, "ack OP-TEST");
+    wait_any("IDLE", 3000, &s3);
+    td_journal_t jn;
+    int js = td_journal_scan(&jn, TD_VAR "/journal/controller.jnl");
+    check(js == 0 && jn.chain_ok && !jn.open_order && !strcmp(st(&s3), "IDLE"), "F6-07",
+          "after operator ack the journal chain verifies and the order is closed (outcome QUARANTINED)",
+          "chain_ok=%d records=%" PRIu64 " open_order=%d state=%s", jn.chain_ok, jn.n_records, jn.open_order, st(&s3));
+
+    /* The cell recovers fully: a new order completes */
+    clean = clean_cell();
+    rc = submit_normal("ORD-F6-NEXT");
+    int rel = clean && wait_any("RELEASED", 60000, &s3);
+    snprintf(d, sizeof(d), "%s", "after recovery (operator reset, syringe removed) the next order is released normally");
+    check(rc == 0 && rel, "F6-08", d, "rc=%d state=%s controller_ticks=%" PRIu64 " overruns=%" PRIu64 " (journal fsync runs in the loop)",
+          rc, st(&s3), (uint64_t)s3.ctrl.n_ticks, (uint64_t)s3.ctrl.n_overruns);
+    wait_any("IDLE", 3000, &s3);
+}
+
 static void faults(void)
 {
     fault_case("F5", "plunger sticks while drawing", FX_PLUNGER, "DRAW", "SAFE_STOP", "plunger force|interlock tripped|permit revoked|stopped short", TD_ILK_R_FORCE | TD_ILK_R_CTRL_STOP);
@@ -352,6 +443,7 @@ static void faults(void)
                TD_ILK_R_SCALE_STALE);
     fault_case("F7B", "load cell drifts (still flagged VALID)", FX_DRIFT, "DRAW", "QUARANTINE", "unstable", TD_ILK_R_CTRL_STOP);
     fault_case("F8", "cabinet sash opens during motion", FX_SASH, "RECONSTITUTE", "SAFE_STOP", "interlock tripped|permit revoked by interlock", TD_ILK_R_SASH_OPEN);
+    f6();
     clean_cell();
 
     /* An ack while nothing is held is refused, not latched for a later stop */

@@ -1,6 +1,9 @@
 #!/bin/sh
 # Start/stop the TrueDraw cell on the QNX target. Usage: td_start.sh start|stop|restart
 # Order: plant -> /dev/scale -> interlock -> rules -> /dev/arm -> controller (controller last: it self-tests the rest).
+# The controller is launched and supervised by QNX SLM (System Launch and Monitor): if it terminates abnormally,
+# SLM restarts it (1 s back-off) with the same security type. The restarted controller finds the open order in
+# its journal and quarantines it; it never resumes motion.
 # TD_TODAY=YYYY-MM sets the interlock's date for expiry checks (the QEMU target clock may not be set).
 #        td_start.sh test <binary> [args]   run an on-target test as the test-harness type
 # On an image with a security policy (secpolpush in the IFS), every TrueDraw process is started with
@@ -8,6 +11,7 @@
 # Programs/data are baked into the image (read-only): /system/truedraw. Logs: /data/var/truedraw/log.
 D=/system/truedraw
 L=/data/var/truedraw/log
+V=/data/var/truedraw
 if [ -e /proc/boot/secpolpush ]; then TD_POLICY=1; else TD_POLICY=0; fi
 export TD_POLICY
 # T <type> <cmd...>: run cmd with security type <type> when a policy image is in use
@@ -16,6 +20,7 @@ export TD_POLICY
 T() { t=$1; shift; if [ $TD_POLICY = 1 ]; then exec on -T $t "$@"; else exec "$@"; fi; }
 SVCS="controller arm_resmgr rules interlock scale_resmgr plant gateway"
 svc_stop() {
+    slay -f slm 2>/dev/null      # supervisor first, so it does not restart what we stop
     for s in $SVCS; do slay -f $s 2>/dev/null; done
     sleep 1
 }
@@ -38,9 +43,24 @@ svc_start() {
     wait_for /dev/name/local/truedraw_rules
     T arm_resmgr_t $D/bin/arm_resmgr > $L/arm.log 2>&1 </dev/null &
     wait_for /dev/arm
-    T controller_t $D/bin/controller > $L/controller.log 2>&1 </dev/null &
+    # SLM configuration (generated: the security type element is only valid with a policy)
+    TYPE_EL=""
+    [ $TD_POLICY = 1 ] && TYPE_EL="<SLM:type>controller_t</SLM:type>"
+    {
+        echo "<SLM:system>"
+        echo "  <SLM:component name=\"controller\">"
+        echo "    <SLM:command>$D/bin/controller</SLM:command>"
+        echo "    $TYPE_EL"
+        echo "    <SLM:stdout iomode=\"a\">$L/controller.log</SLM:stdout>"
+        echo "    <SLM:stderr iomode=\"a\">$L/controller.log</SLM:stderr>"
+        echo "    <SLM:repair backoff=\"1\">restart</SLM:repair>"
+        echo "  </SLM:component>"
+        echo "</SLM:system>"
+    } > $V/slm-controller.xml
+    : > $L/controller.log
+    T td_supervisor_t $D/bin/slm -n /dev/slm_truedraw -R 10/min -V $V/slm-controller.xml > $L/slm.log 2>&1 </dev/null &
     wait_for /dev/name/local/truedraw_controller
-    echo "td_start: plant, /dev/scale, interlock, rules, /dev/arm, controller up (policy=$TD_POLICY)"
+    echo "td_start: plant, /dev/scale, interlock, rules, /dev/arm, controller (supervised by slm) up (policy=$TD_POLICY)"
 }
 case "$1" in
     start) svc_start ;;

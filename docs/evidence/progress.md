@@ -144,3 +144,22 @@ Append-only. One entry per gate: files changed, commands run, target used, test 
   - The force checks share one simulated sensor.
   - A drift slower than about 40 mg/s passes the stability check.
   - All thresholds are engineering values.
+
+## 2026-11-29 — Phase E complete: F6 controller crash ✅
+
+- F6: the controller was SIGKILLed while the plunger was drawing.
+  - The interlock tripped on HB_STALE (≤ 329 ms) and stopped the plant.
+  - **QNX SLM** restarted the controller as `controller_t` (≤ 1.05 s).
+  - The restarted controller found the order open in its hash-chained journal on the Power-Safe `/data` and reconciled it against the plant's physical state with no motion. It QUARANTINED the preparation and never resumed.
+  - The operator ack closed the order. The next order was released normally.
+- **Deviation from the plan:** the kickoff plan says HAM. HAM is not installed in this SDP (only its docs ship), so SLM, which is installed and documented, is used instead. This is noted in the matrix and the report.
+- New in this step:
+  - `core/td_journal.c` (`test_journal 13/0`: chain, reopen, open-order detection, damage, torn tail);
+  - IDLE accepts a new order only with the arm home and the syringe empty;
+  - `td_supervisor_t` policy (from secpolgenerate);
+  - `controller_t` gets `devb_t`.
+- Results (baked secure image): `phase_c 18/0`, `phase_d 27/0`, `phase_e 50/0`, ×7 runs across the F6 iterations, the last 3 with the kill during an active draw.
+- Limits:
+  - journal fsync runs in the control loop (3 overruns in 877 ticks);
+  - power cut not tested on the target;
+  - reconciliation trusts the simulated plant.

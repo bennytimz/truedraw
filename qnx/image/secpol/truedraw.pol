@@ -33,6 +33,7 @@ type controller_t;
 type gateway_t;
 type tdctl_t;
 type td_test_t;
+type td_supervisor_t;
 
 # ---------------- Zone A ----------------
 
@@ -58,7 +59,15 @@ allow rules_t self:ability { prot_exec map_fixed public_channel channel_connect:
 
 # Controller: drives the cell through /dev/arm and /dev/scale. No plant access: it cannot bypass the driver.
 allow_attach controller_t { /dev/name/local/truedraw_controller };
-allow controller_t self:ability { prot_exec map_fixed public_channel channel_connect:rules_t,interlock_t,arm_resmgr_t,scale_resmgr_t };
+# devb_t: its journal on /data (Power-Safe filesystem).
+allow controller_t self:ability { prot_exec map_fixed public_channel channel_connect:devb_t,rules_t,interlock_t,arm_resmgr_t,scale_resmgr_t };
+
+# QNX SLM (System Launch and Monitor) supervising the controller: may launch it ONLY as controller_t and
+# restart it after an abnormal termination. It has no channel to any TrueDraw service.
+allow_attach td_supervisor_t { /dev/slm_truedraw };
+# Abilities as observed by secpolgenerate on the open image (2026-11-29): child_newapp lets it spawn the
+# controller as a new application; random_t/slogger_t are libc/logging services.
+allow td_supervisor_t self:ability { spawn child_newapp prot_exec map_fixed pathspace public_channel channel_connect:slogger_t,random_t settypeid:controller_t };
 
 # ---------------- Zone B (UNTRUSTED) ----------------
 
@@ -84,7 +93,7 @@ allow td_test_t self:ability {
 # It may start each TrueDraw type but has NO channel_connect to /dev/arm or /dev/scale:
 # even an interactive root shell has no route to the actuator.
 allow user_root_t self:ability {
-    settypeid:plant_t,scale_resmgr_t,arm_resmgr_t,interlock_t,rules_t,controller_t,tdctl_t,gateway_t,td_test_t
+    settypeid:plant_t,scale_resmgr_t,arm_resmgr_t,interlock_t,rules_t,controller_t,tdctl_t,gateway_t,td_test_t,td_supervisor_t
 };
 
 # Ownership and permissions applied when the drivers call secpol_resmgr_attach() (uid layer, in addition to types).

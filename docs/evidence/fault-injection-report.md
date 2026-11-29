@@ -58,6 +58,20 @@ Every case checks the same seven points:
 | **Response** | SAFE_STOP. The reason is "interlock tripped" or "permit revoked by interlock", depending on which the controller sees first. |
 | **Observed** | Detection ≤ 82 ms. The preparation was quarantined. Motion is not re-armed until the sash is closed and an operator resets the interlock. |
 
+## F6 — controller crash during a draw (supervised restart, journal, quarantine)
+
+| | |
+|---|---|
+| **Injected** | `slay -s KILL controller` while the plunger is drawing (about 12 mL into the syringe). |
+| **Detected by** | The **interlock**: controller heartbeat older than 300 ms gives HB_STALE. It trips and sends STOP to the plant. Observed trip ≤ 247–329 ms after the kill. |
+| **Supervisor** | **QNX SLM** (System Launch and Monitor, `/system/truedraw/bin/slm`). It restarts the controller after an abnormal exit (back-off 1 s, at most 10/min) and launches it as `controller_t` (`<SLM:type>`). Observed restart ≤ 1.05 s. SLM's own type `td_supervisor_t` may only spawn `controller_t`; its abilities were taken from `secpolgenerate`. |
+| **Why not HAM** | The HAM documentation ships with this SDP, but no `ham` binary, `libham` or `<ha/ham.h>` is installed. SLM is installed and documented for QNX 8.0. HAM can replace it later if the package is installed. |
+| **Recovery** | The restarted controller opens its journal (`/data/var/truedraw/journal/controller.jnl`, on the Power-Safe qnx6 `/data`). It verifies the hash chain and finds ORD-F6 open (`begin`, no `end`, last state DRAW). It goes FAULT, then **automatic reconciliation with no motion**: the journal's last state is compared with the plant's station and syringe volume. Then it goes to QUARANTINE, which needs an operator. |
+| **Never resumes** | No motion command reached the driver or plant between the kill and the operator's acknowledgement (F6-06). The interlock stays TRIPPED. |
+| **Closure** | The operator ack writes `end outcome=QUARANTINED`, and the chain verifies (F6-07). After the syringe is removed and the interlock is reset, the next order is released normally (F6-08). |
+| **Also added** | The controller now accepts a new order only with the arm at HOME and the syringe empty, so a quarantined syringe cannot be reused. |
+| **Limits** | (1) The journal records software intent and observations; reconciliation trusts the simulated plant's report of the physical state. (2) The chain is tamper-evident, not tamper-proof. (3) Journal `fsync` runs inside the 20 ms control loop: 3 overruns in 877 ticks were observed after a restart. Moving the writes out of the loop is Phase F work. (4) Power loss and torn writes are tested on the host (torn tail detected); power-cut tests on the target have not been run. |
+
 ## Defects found by these tests and fixed (2026-11-29)
 
 1. **Latched acknowledgement.** An operator ack sent while nothing was held was stored and silently cleared the *next* safety stop: F8 went straight from SAFE_STOP to QUARANTINE. Acks are now refused unless the controller is in a holding state, and any pending ack is cleared on every transition (test F-ACK).
