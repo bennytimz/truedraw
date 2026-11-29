@@ -126,8 +126,10 @@ int main(int argc, char **argv)
     eval_file("data/orders/neonate_calcium_iv.txt", &o, &r);
     CHECK(r.n_findings == 1 && has_finding(&r, TD_RULE_NEO_CALCIUM, "S1:CONTRAINDICATIONS-Neonates-calcium-IV"));
     /* also by route IM (the contraindication is stated for the patient, not the route) */
+    /* IM: blocked by a conservative TrueDraw POLICY (not label text), and the finding says so */
     o.route = TD_ROUTE_IM; o.final_volume_ul = 1000; td_rules_eval(&lib, &o, &r);
-    CHECK(has_finding(&r, TD_RULE_NEO_CALCIUM, NULL));
+    CHECK(r.n_findings == 1 && has_finding(&r, TD_RULE_NEO_CALCIUM, "POLICY:neonate-calcium-IM-caution"));
+    CHECK(strstr(r.findings[0].msg, "no reported IM-Ca interaction") && strstr(r.findings[0].msg, "caution"));
     /* same neonate not requiring calcium IV passes */
     eval_file("data/orders/neonate_calcium_iv.txt", &o, &r);
     o.requires_calcium_iv = TD_TRI_NO; td_rules_eval(&lib, &o, &r); CHECK(r.verdict == TD_VERDICT_PASS);

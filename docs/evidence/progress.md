@@ -121,3 +121,10 @@ Append-only. One entry per gate: files changed, commands run, target used, test 
   - Root can remount `/system` read-write (the generated system policy grants filesystem abilities to root).
   - Services still run as uid 0.
   - The clinical record is not yet marked REVIEWED.
+
+## 2026-11-29 — Clinical record REVIEWED
+
+- The reviewer confirmed quotes 1–5. Interpretations 1–4 and 6 were accepted. Interpretation 5 was accepted with a change: the RULE-016 IM case now cites `POLICY:neonate-calcium-IM-caution`, and its finding states that the label notes no reported IM–calcium interaction and that TrueDraw blocks it by caution. A host check covers this (`test_rules 73/0`).
+- Review log entry (2026-11-29): "Ayomide Oluwadare, final-year pharmacy student, University of Ibadan — reviewed S1 ceftriaxone record including paediatric/neonatal scope — approved with changes".
+- `CEFTRIAXONE-1G` `review = REVIEWED-2026-11-29`; library version 2026-11-29.3.
+- "Reviewed" means checked against the label by this reviewer, not clinically validated.

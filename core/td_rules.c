@@ -116,9 +116,15 @@ void td_rules_eval(const td_druglib_t *lib, const td_order_t *o, td_rule_result_
     }
     if (in_scope && neo && p->neo_hyperbili_contraindicated.value == 1 && o->hyperbilirubinemic == TD_TRI_YES)
         add(res, TD_RULE_HYPERBILI, p->neo_hyperbili_contraindicated.ref, "hyperbilirubinemic neonate: contraindicated");
-    if (in_scope && neo && p->neo_calcium_iv_contraindicated.value == 1 && o->requires_calcium_iv == TD_TRI_YES)
-        add(res, TD_RULE_NEO_CALCIUM, p->neo_calcium_iv_contraindicated.ref,
-            "neonate requiring calcium-containing IV solutions: contraindicated");
+    if (in_scope && neo && p->neo_calcium_iv_contraindicated.value == 1 && o->requires_calcium_iv == TD_TRI_YES) {
+        if (o->route == TD_ROUTE_IM)
+            /* Not label text: S1 notes no reported IM-calcium interaction; TrueDraw blocks IM too, by caution */
+            add(res, TD_RULE_NEO_CALCIUM, "POLICY:neonate-calcium-IM-caution",
+                "neonate needs Ca IV; label notes no reported IM-Ca interaction; TrueDraw blocks by caution");
+        else
+            add(res, TD_RULE_NEO_CALCIUM, p->neo_calcium_iv_contraindicated.ref,
+                "neonate requiring calcium-containing IV solutions: contraindicated");
+    }
 
     if (o->final_volume_ul <= 0) {
         add(res, TD_RULE_VOLUME, "POLICY:input-sanity", "final volume %d uL is not positive", o->final_volume_ul);

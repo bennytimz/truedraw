@@ -2,7 +2,7 @@
 
 > TrueDraw is a research prototype built for the QNX Global Hackathon. It is not a medical device, has not been clinically validated, and must not be used to prepare medication for patients.
 
-**Review status: `UNDER REVIEW — changes made, awaiting reviewer confirmation of the new paediatric/neonatal quotes`.** The founder reviewed the S1 record on 2026-11-29 and approved it with changes (see the review log, which is completed once the new quotes are confirmed). Nothing in `data/druglib.txt` may be described as "reviewed" until this file records who reviewed it and when.
+**Review status of the S1 ceftriaxone record: `REVIEWED` (2026-11-29, approved with changes; see the review log).** The reviewer is a final-year pharmacy student, not a registered pharmacist: "reviewed" means checked against the cited label by that reviewer, not clinically validated. `TEST-FLUID-A` is synthetic and not subject to clinical review.
 
 ## Rules for this library
 
@@ -36,7 +36,7 @@ Note: this is a US label. Nigerian (NAFDAC-registered) product labelling may dif
 | `S1:HOW-SUPPLIED-1gm-vial` | `strength_mg = 1000` | HOW SUPPLIED: "Vials containing ceftriaxone sodium equivalent to 1 gm ceftriaxone". |
 | `S1:DOSAGE-AND-ADMINISTRATION` | `routes = IV, IM` | "Ceftriaxone may be administered intravenously or intramuscularly." |
 
-### S1 — paediatric and neonatal scope (added 2026-11-29 at the reviewer's request; awaiting confirmation)
+### S1 — paediatric and neonatal scope (added 2026-11-29 at the reviewer's request; quotes 1–5 confirmed by the reviewer 2026-11-29)
 
 Each quote was copied from the S1 XML (SHA-256 above, re-downloaded and re-verified 2026-11-29). Whitespace was normalised; invisible characters in the XML (zero-width non-joiners, non-breaking hyphens) are shown as ordinary text. The S2 column records whether the same sentence appears in S2 (where S2 says "Ceftriaxone for injection" instead of "Ceftriaxone", that is marked as wording only).
 
@@ -50,13 +50,13 @@ Each quote was copied from the S1 XML (SHA-256 above, re-downloaded and re-verif
 | `S1:CONTRAINDICATIONS-Hyperbilirubinemic` | `neonate.hyperbilirubinemia_contraindicated = yes` (RULE-015) | CONTRAINDICATIONS, Neonates: "Hyperbilirubinemic neonates: Hyperbilirubinemic neonates should not be treated with ceftriaxone. Ceftriaxone can displace bilirubin from its binding to serum albumin, leading to a risk of bilirubin encephalopathy in these patients." | yes ("…treated with ceftriaxone for injection"; wording only) |
 | `S1:CONTRAINDICATIONS-Neonates-calcium-IV` | `neonate.calcium_iv_contraindicated = yes` (RULE-016); `neonate.max_age_days = 28` (RULE-013, the label's "(≤ 28 days)") | CONTRAINDICATIONS, Neonates Requiring Calcium Containing IV Solutions: "Ceftriaxone is contraindicated in neonates (≤ 28 days) if they require (or are expected to require) treatment with calcium-containing IV solutions, including continuous calcium-containing infusions such as parenteral nutrition because of the risk of precipitation of ceftriaxone-calcium (see CLINICAL PHARMACOLOGY, WARNINGS and DOSAGE AND ADMINISTRATION)." Repeated in DOSAGE AND ADMINISTRATION, NEONATES. | yes ("Ceftriaxone for injection is contraindicated…" in CONTRAINDICATIONS; identical in DOSAGE AND ADMINISTRATION) |
 
-**Interpretations for the reviewer to confirm (TrueDraw choices, not label text):**
+**Interpretations (TrueDraw choices, not label text). Reviewer decision 2026-11-29: 1–4 and 6 accepted; 5 accepted with the IM case relabelled as a POLICY anchor.**
 
 1. **Indication not modelled; upper envelope.** S1 gives paediatric doses per indication. Orders carry no indication, so RULE-012/RULE-008 enforce the largest label limits (100 mg/kg, not to exceed 4 g, from the meningitis sentence). A dose that passes may still exceed the limit for a specific indication (e.g. 75 mg/kg and 2 g for skin infections); every finding says "indication not modelled". The initial meningitis dose and the daily dose share the same limits, so one check covers both.
 2. **Neonates use the paediatric dose limits.** S1's NEONATES subsection gives no doses, and Pediatric Use states that the established dosages are those in DOSAGE AND ADMINISTRATION, so neonatal orders are checked against the PEDIATRIC PATIENTS limits.
 3. **"Up to a postmenstrual age of 41 weeks"** is implemented as contraindicated while PMA < 41w0d (PMA = gestational age in whole weeks × 7 + age in days), so 41w0d passes. This applies whenever premature = yes, including ex-premature infants older than 28 days whose PMA is still below 41 weeks. Prematurity itself is stated by the pharmacist on the order (S1 does not define it).
 4. **Neonate = ≤ 28 days (S1).** RULE-013 rejects an order whose declared population disagrees with age in days; RULE-015/016 also apply to any patient ≤ 28 days whatever the declared population. S1 gives no adult/paediatric age boundary, so the pharmacist declares that population.
-5. **RULE-016 applies to IM orders too.** S1 also says "There have been no reports of an interaction between ceftriaxone and oral calcium-containing products or interaction between intramuscular ceftriaxone and calcium-containing products (IV or oral)." The contraindication sentence itself names no route, so TrueDraw applies it to every route (conservative). (In practice the simulated cell prepares IV only.)
+5. **RULE-016 IM case is TrueDraw policy, not label text** (`POLICY:neonate-calcium-IM-caution`). S1 says "There have been no reports of an interaction between ceftriaxone and oral calcium-containing products or interaction between intramuscular ceftriaxone and calcium-containing products (IV or oral)." The contraindication sentence names no route, and TrueDraw blocks IM orders too, by caution. For IV orders the finding cites `S1:CONTRAINDICATIONS-Neonates-calcium-IV`. For IM orders it cites the POLICY anchor, and the message reads "neonate needs Ca IV; label notes no reported IM-Ca interaction; TrueDraw blocks by caution". (In practice the simulated cell prepares IV only.)
 6. **Unknown is not "no".** A neonatal order that does not state prematurity, hyperbilirubinemia and calcium-containing IV need fails RULE-011 (`UNABLE_TO_DETERMINE`). So does a paediatric order that omits prematurity while PMA could still be below 41 weeks, or omits weight or age.
 7. **Not modelled:** the 60-minute neonatal infusion time (administration, outside the compounding cell), hypersensitivity, and the sequential-administration/line-flush guidance.
 
@@ -76,6 +76,7 @@ This label contains the same lidocaine contraindication, calcium warning, adult 
 | Anchor | Meaning |
 |---|---|
 | `POLICY:library-scope` | A population not listed for the product (or unknown) fails RULE-003. Replaces `POLICY:adult-only-scope` (removed 2026-11-29: the library now covers pediatric and neonate from S1). |
+| `POLICY:neonate-calcium-IM-caution` | RULE-016 for IM orders: a neonate requiring calcium-containing IV solutions is blocked for IM too, by caution. The label notes no reported IM–calcium interaction; this is a TrueDraw decision (reviewer, 2026-11-29). |
 | `POLICY:required-patient-data` | RULE-011: the patient facts a paediatric/neonatal order must state (see interpretation 6). Requiring a fact is a TrueDraw safety decision; the facts themselves come from S1. |
 | `POLICY:pharmacist-gate` | An order must carry a demo pharmacist identity (`PHARM-` prefix) to pass RULE-001. It is a demo identity, not authentication. |
 
@@ -92,4 +93,4 @@ This label contains the same lidocaine contraindication, calcium warning, adult 
 
 | Date | Reviewer | Scope | Outcome |
 |---|---|---|---|
-| — | — | — | Not yet reviewed |
+| 2026-11-29 | Ayomide Oluwadare, final-year pharmacy student, University of Ibadan | Reviewed S1 ceftriaxone record including paediatric/neonatal scope | Approved with changes |
