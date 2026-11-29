@@ -33,10 +33,11 @@ SSH="ssh -i $HOME/.ssh/truedraw_qnx -o StrictHostKeyChecking=no -o UserKnownHost
 TD=/system/truedraw/bin
 say "4/6 on-target tests (secure image)"
 $SSH "sh $TD/td_start.sh restart" | tee -a $OUT/target.txt
-for t in test_phase_c test_phase_d test_phase_e test_phase_f test_ai; do
+for t in test_phase_c test_phase_d test_phase_e test_phase_f test_ai test_ilk_loss; do
     $SSH "sh $TD/td_start.sh test $TD/$t" >> $OUT/target.txt 2>&1
     grep "RESULT" $OUT/target.txt | tail -n 1 | tee -a $LOG
 done
+$SSH "sh $TD/td_start.sh restart" > /dev/null      # test_ilk_loss leaves the interlock dead on purpose
 if [ "${JUDGE_POWERCUT:-1}" = 1 ]; then
     say "5/6 power-cut test";     tests/host/power_cut.sh >> $OUT/target.txt 2>&1; grep "RESULT power_cut" $OUT/target.txt | tee -a $LOG
 else say "5/6 power-cut test skipped (JUDGE_POWERCUT=0)"; fi

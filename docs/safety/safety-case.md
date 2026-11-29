@@ -27,7 +27,8 @@
 | Scale dropout during motion | SR-009 | driver STALE flag + interlock freshness (SCALE_STALE) | F7A-00..06, C-15..17 | PASS |
 | Scale drift | SR-007 | weighing stability window → QUARANTINE | F7B-00..06 | PASS (limit: drift < ~40 mg/s passes) |
 | Sash opens during motion | SR-009 | interlock reads the sash itself (SASH_OPEN) | F8-00..06 | PASS |
-| Controller crashes mid-draw | SR-003 loss of the authority → inhibit; SR-006 no auto-resume | interlock HB_STALE trip; SLM restart; journal reconciliation → QUARANTINE | F6-00..08 | PASS |
+| Interlock (safety authority) dies mid-draw | SR-003 loss of safety-monitor communication → inhibit | controller stops the plant on the first unanswered heartbeat (STOP needs no permit); `/dev/arm` refuses every later motion (no permit reply) | ILK-00..05 | PASS (plunger stopped ≤ 69 ms) |
+| Controller crashes mid-draw | SR-003 (mirror: loss of the controller) → inhibit; SR-006 no auto-resume | interlock HB_STALE trip; SLM restart; journal reconciliation → QUARANTINE | F6-00..08 | PASS |
 | Power cut mid-preparation | SR-006 | durable `begin`; boot-time reconciliation → QUARANTINE | PC-* (15/15, `tests/host/power_cut.sh`) | PASS |
 | Delivered volume wrong | SR-007 mass mismatch → hold/quarantine | interlock's own tare and gross → `td_grav` with guard band | G-01..05, G-10..13 | PASS (density ASSUMED) |
 | Latched operator action clears a later stop | SR-010 release requires all gates | ack only accepted in a hold state; cleared on every transition | F-ACK | PASS |
@@ -37,7 +38,7 @@
 
 ## Known gaps and common-cause limits (stated, not hidden)
 
-- **The interlock process itself dying** has no dedicated test yet. By design the driver's permit request then fails (no channel or timeout means no motion), but that path is untested.
+- **The interlock is not supervised or restarted.** When it dies, the cell stops and stays stopped until `td_start.sh restart` (ILK-*). That is safe, but not available.
 - **Shared sensors:** the controller and interlock read the same simulated load cell, plunger force and plant, so their independence is in the software, not in the sensing. The gravimetric check is an *independent software cross-check*.
 - **Density is ASSUMED** (1.000 g/mL, no reviewed source), and the plant uses the same value, so the check cannot detect density error (`docs/clinical/gravimetric-model.md`).
 - **Thresholds** (2 % tolerance, 30 N force limit, 200 ms plant-read freshness, stability window) are engineering values, not clinical ones.

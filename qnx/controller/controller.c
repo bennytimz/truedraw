@@ -46,6 +46,7 @@
 #define PLUNGER_RATE_UL_S   5000
 #define FORCE_LIMIT_MN      20000      /* above this while the plunger moves => occlusion/stuck: SAFE_STOP (engineering threshold) */
 #define STEP_TIMEOUT_NS     (20000 * MS)
+#define ILK_STATE_UNKNOWN 0xFFFFFFFFu   /* interlock did not answer: never treated as ARMED */
 #define SETTLE_NS           (200 * MS)
 #define ARM_RETRY_NS        (1000 * MS)
 #define STABLE_WINDOW_NS    (500 * MS)  /* weighing: the scale must be stable over this window ...           */
@@ -146,6 +147,7 @@ static struct {
     td_arm_dev_status_t arm;
     int      arm_ok;
     uint32_t ilk_state;
+    int      hb_fail;               /* consecutive unanswered heartbeats */
     /* measurement */
     int64_t  measured_ug;
     int64_t  w_min, w_max; int w_n;
@@ -327,7 +329,20 @@ static void tick(uint64_t now)
     if (C.ticks % 5 == 0) {
         td_heartbeat_req_t hb = { .ctrl_state = SM.state };
         td_ilk_rep_t rep;
-        if (send_ilk(TD_MSG_HEARTBEAT, &hb.ctrl_state, sizeof(hb) - sizeof(td_hdr_t), &rep, sizeof(hb)) == 0) C.ilk_state = rep.ilk_state;
+        if (send_ilk(TD_MSG_HEARTBEAT, &hb.ctrl_state, sizeof(hb) - sizeof(td_hdr_t), &rep, sizeof(hb)) == 0) { C.ilk_state = rep.ilk_state; C.hb_fail = 0; }
+        else {
+            /* The safety authority did not answer. Never keep acting on its last known state: a vanished interlock
+             * (no channel) means stop now; a late reply (15 ms timeout) twice in a row (<= 200 ms) means stop. */
+            int gone = C.ilk == -1;
+            C.hb_fail++;
+            if (gone || C.hb_fail >= 2) {
+                C.ilk_state = ILK_STATE_UNKNOWN;
+                if (SM.state >= TD_ST_RECONSTITUTE && SM.state <= TD_ST_INDEPENDENT_CHECK) {
+                    enter_safe_stop(gone ? "interlock unreachable (safety authority lost)" : "interlock heartbeat not answered");
+                    return;
+                }
+            }
+        }
     }
     int in_motion_state = SM.state >= TD_ST_RECONSTITUTE && SM.state <= TD_ST_INDEPENDENT_CHECK;
     if (in_motion_state) {

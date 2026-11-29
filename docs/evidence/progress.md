@@ -275,3 +275,17 @@ Append-only. One entry per gate: files changed, commands run, target used, test 
 - Screenshots: `docs/evidence/screenshots/2026-11-29_console_*.png`, taken with headless Chromium over the DevTools protocol on the live stream.
 - **Honest finding:** with the console, bridge and headless browser on the same laptop, the controller showed 24 overruns in 22 219 ticks and 112 ms worst-case lateness. This is host contention; see `timing-report.md`. Record the demo with the console on a second machine, or accept and state it.
 - **Not done:** 3D twin, which was deliberately deferred; a QR code on the certificate; an operator-identity prompt (the console uses the fixed demo operator OP-CONSOLE).
+
+## 2026-11-29 — Kernel tracing evidence ✅; SR-003 interlock loss ✅
+
+- **Tracing:**
+  - New policy type `td_trace_t` (`trace` ability). Under the policy the root shell itself is refused tracing.
+  - `tracelogger -s 2` during DRAW, decoded on the host with `traceprinter`, analysed with `tools/trace_loop.py` (kernel events only).
+  - Baseline: 100 expiries, median period 20.000 ms, scheduling latency median 72 µs.
+  - Under gateway flood: period 15.8–24.2 ms; one iteration took 6.5 ms, with the gateway only on the other CPU (host vCPU contention, interpreted).
+  - Artifacts: `docs/evidence/traces/`; codelab step 5.
+- **SR-003 gap found by the safety-case review and fixed:** the controller kept the last interlock state after unanswered heartbeats.
+  - Now a vanished interlock (or 2 timeouts in a row) during motion means STOP and SAFE_STOP.
+  - New on-target test `test_ilk_loss` (ILK-00..05; it runs last, then `td_start.sh restart`): plunger stopped ≤ 69 ms, no further motion, QUARANTINE after ack.
+  - It was not re-run against the old controller.
+- **Full suite (baked secure image):** host 7 suites; target C 18/0, D 27/0, E 50/0, F 11/0, AI 14/0, ILK 6/0 (`runs/2026-11-29_full_suite_ilk.txt`).

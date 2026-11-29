@@ -14,6 +14,7 @@ GROUPS = [
     ("F9", "CPU flood on the gateway: measured, cell stays safe", [r"F9-"]),
     ("CORE", "Resource managers, IPC contract, state machine, permits, rules, gravimetric cross-check, journal",
      [r"C-", r"D-", r"G-", r"R16-", r"F-ACK"]),
+    ("ILK", "Safety authority (interlock) killed mid-draw -> controller stops the plant, SAFE_STOP, QUARANTINE", [r"ILK-"]),
     ("POWER", "Power cut (QEMU SIGKILL) mid-preparation -> boot into QUARANTINE", [r"PC-"]),
 ]
 

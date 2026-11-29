@@ -78,7 +78,7 @@ static int arm_status(td_arm_dev_status_t *s)
     return r == EOK ? 0 : -1;
 }
 
-typedef struct { td_arm_dev_status_t arm; td_ilk_rep_t ilk; td_ctrl_status_rep_t ctrl; int ok; } snap_t;
+typedef struct { td_arm_dev_status_t arm; td_ilk_rep_t ilk; td_ctrl_status_rep_t ctrl; int ok, ctrl_ok; } snap_t;
 
 static int ask(const char *name, uint16_t type, void *rep, size_t rl)
 {
@@ -99,6 +99,7 @@ static snap_t snap(void)
     int k = ask(TD_ILK_NAME, TD_MSG_ILK_STATUS, &s.ilk, sizeof(s.ilk)) == 0;
     int c = ask(TD_CTRL_NAME, TD_MSG_CTRL_STATUS, &s.ctrl, sizeof(s.ctrl)) == 0;
     s.ok = a && k && c;
+    s.ctrl_ok = c;
     return s;
 }
 
@@ -111,7 +112,7 @@ static int wait_any(const char *states, uint64_t timeout_ms, snap_t *out)
     snprintf(all, sizeof(all), "|%s|", states);
     do {
         *out = snap();
-        if (out->ok) {
+        if (out->ctrl_ok) {          /* the controller's state alone decides (the interlock may be the thing under test) */
             char key[40];
             snprintf(key, sizeof(key), "|%s|", st(out));
             if (strstr(all, key)) return 1;

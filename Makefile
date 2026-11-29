@@ -25,7 +25,7 @@ QB := build/qnx
 UNIT_TESTS := $(HB)/test_td_ipc $(HB)/test_rules $(HB)/test_sm $(HB)/test_interlock $(HB)/test_journal $(HB)/test_grav $(HB)/test_rxparse
 QNX_BINS   := $(QB)/plant $(QB)/scale_resmgr $(QB)/td_telemetry $(QB)/test_phase_c $(QB)/cpuprobe \
               $(QB)/arm_resmgr $(QB)/interlock $(QB)/rules $(QB)/controller $(QB)/tdctl $(QB)/test_phase_d \
-              $(QB)/gateway $(QB)/test_phase_e $(QB)/test_phase_f $(QB)/test_ai
+              $(QB)/gateway $(QB)/test_phase_e $(QB)/test_phase_f $(QB)/test_ai $(QB)/test_ilk_loss
 
 .PHONY: all test-host qnx image boot test-target target judge clean
 all: test-host
@@ -76,6 +76,9 @@ $(QB)/test_phase_f: tests/target/test_phase_f.c tests/target/td_target_test.h $(
 $(QB)/test_ai: tests/target/test_ai.c tests/target/td_target_test.h $(QDEPS) | $(QB)
 	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^) -lsecpol
 
+$(QB)/test_ilk_loss: tests/target/test_ilk_loss.c tests/target/td_target_test.h $(QDEPS) | $(QB)
+	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^) -lsecpol
+
 # ---------- target (QEMU via ssh on localhost:$(SSH_PORT)) ----------
 SSH_PORT ?= 2222
 SSH_OPTS := -i $(HOME)/.ssh/truedraw_qnx -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR
@@ -99,7 +102,7 @@ boot:
 	@grep -E "td_start" $(VMDIR)/output/qemu.out || true
 
 test-target:
-	ssh $(SSH_OPTS) -p $(SSH_PORT) $(TGT) 'sh $(TDIR)/bin/td_start.sh restart && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_c && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_d && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_e && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_f && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_ai'
+	ssh $(SSH_OPTS) -p $(SSH_PORT) $(TGT) 'sh $(TDIR)/bin/td_start.sh restart && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_c && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_d && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_e && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_f && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_ai && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_ilk_loss; rc=$$?; sh $(TDIR)/bin/td_start.sh restart >/dev/null; exit $$rc'
 
 target: image boot test-target
 
