@@ -315,3 +315,15 @@ Append-only. One entry per gate: files changed, commands run, target used, test 
   - Fix: one reconnect when the server is gone (ESRCH/EBADF/ENOTCONN), never after a timeout.
   - The rule engine got the same one-shot reconnect.
 - **Full suite:** C 18, D 27, E 50, F 11, AI 14, ILK 10, all passing. Host: interlock 46 (+4 for ILK_RESTARTED). Evidence: `runs/2026-11-29_ilk_supervised.txt`.
+
+## 2026-11-29: Demo-load fix measured ✅ (partial effect, stated honestly)
+
+- **New tools:** `tools/hostload.sh` runs a controlled experiment (A/B/C interleaved, 2 runs × 8 orders each, loop counters differenced) using `test_ai HOSTLOAD`, which runs only when asked for by name. `tools/demo_isolate.sh` pins QEMU and nices the console stack; no sudo needed.
+- **Overruns:** baseline 7, console 50, console with the fix 23; ticks ≥ 5 ms late 13 / 84 / 40. All 48 orders were released and there were no trips. Repeat runs varied widely. Evidence: `runs/2026-11-29_hostload_console.txt`; the table is in `timing-report.md`.
+
+## 2026-11-29: Certificate QR code ✅
+
+- **Encoder:** `tools/qr.py` (stdlib only: byte mode, level M, all versions, masks). `tests/host/test_qr.py` decodes 13 cases, versions 1–15, with the independent zxing-cpp decoder; all pass. The QR embedded in a real certificate also decodes to its audit URL.
+- **Audit page:** the bridge serves `GET /audit/<certificate_id>?h=<record hash>`, read-only. On each request it re-reads the journal, re-verifies the chain, compares the QR's record hash, and shows that preparation's timeline. A wrong hash gives "DOES NOT MATCH"; an unknown id gives 404. Screenshot: `screenshots/2026-11-29_audit_record_page.png`.
+- **Replay fix found while doing this:** an order id that was prepared several times had all its preparations merged, and only the first certificate was kept. Certificates are now tied to their own begin…end span, and all of them are exported (50, not 8). The host-load orders now get unique ids.
+- **Offline re-checks:** `replay.py --out` also saves the exact journal it verified (`controller.jnl`).

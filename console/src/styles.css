@@ -60,6 +60,7 @@ pre.src { font-family: Georgia, serif; font-size: 14px; line-height: 1.5; }
 .timeline { list-style: none; padding: 0; margin: 0; font-size: 13px; max-height: 520px; overflow: auto; }
 .timeline li { display: grid; grid-template-columns: 52px 80px 90px 1fr; gap: 8px; padding: 5px 0; border-bottom: 1px solid #eef1ef; } .seq { color: var(--muted); }
 .cert { border-width: 2px; } .cert-banner { margin: 0 0 10px; padding: 8px 10px; border: 2px solid var(--red); color: var(--red); font-weight: 700; font-size: 13px; border-radius: 6px; }
+.cert-qr { display: flex; gap: 16px; align-items: center; margin: 12px 0; font-size: 12px; color: var(--muted); } .cert-qr img { width: 132px; height: 132px; image-rendering: pixelated; }
 .cert-disc { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 8px; }
 /* SVG cell (ink background) */
 .cellsvg { width: 100%; height: auto; display: block; }

@@ -95,9 +95,9 @@ Details: `docs/architecture/ipc-contracts.md`, [`docs/safety/safety-case.md`](do
 
 - **Simulation:** the robot, scale, vials and sensors are simulated. The controller and interlock share simulated sensors, so their independence is in software, not in sensing.
 - **Clinical:** one record, S1 ceftriaxone, reviewed by the founder (a final-year pharmacy student) against the label. That is not clinical validation. Density is **ASSUMED** at 1.000 g/mL. The 2 % tolerance is an engineering threshold.
-- **Timing:** QEMU/KVM on a laptop under WSL2. This is behaviour in that environment, not a hard-real-time guarantee. See the timing report for spikes we have not yet explained.
+- **Timing:** QEMU/KVM on a laptop under WSL2. This is behaviour in that environment, not a hard-real-time guarantee. Running the console on the same laptop raised loop overruns about 7×; the pinning fix (`tools/demo_isolate.sh`) halves that, but does not restore baseline (timing report). See the timing report for spikes we have not yet explained.
 - **Security:** all services run as uid 0, isolated by security type. Root can still remount `/system` read-write.
-- **Built:** a five-screen operator console (`console/`, see its README) on live QNX telemetry through a read-only bridge (TEL-01..06). **Not built:** the 3D digital twin and a QR code on the certificate.
+- **Built:** a five-screen operator console (`console/`, see its README) on live QNX telemetry through a read-only bridge (TEL-01..06). Each certificate carries a **QR code** (stdlib encoder `tools/qr.py`, checked against the independent zxing-cpp decoder) that links to a read-only audit page on the bridge. That page re-verifies the journal hash chain and shows that preparation's timeline. **Not built:** the 3D digital twin.
 
 ## Build by hand
 

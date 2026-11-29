@@ -68,7 +68,8 @@ function summary(e: Rec): string {
 }
 
 function Certificate({ c }: { c: Cert }) {
-  const skip = new Set(["disclaimer", "audit_reference", "status", "certificate_id"]);
+  const skip = new Set(["disclaimer", "audit_reference", "status", "certificate_id", "audit_qr_svg"]);
+  const qr = typeof c.audit_qr_svg === "string" ? c.audit_qr_svg : "";
   const a = c.audit_reference;
   return (
     <section className="panel cert">
@@ -78,6 +79,14 @@ function Certificate({ c }: { c: Cert }) {
         {Object.entries(c).filter(([k]) => !skip.has(k)).map(([k, v]) => <tr key={k}><th>{k.replace(/_/g, " ")}</th><td className="mono">{String(v)}</td></tr>)}
       </tbody></table>
       <p className="small">Audit reference: journal record {String(a.journal_seq)} (hash <span className="mono">{String(a.journal_hash)}</span>)</p>
+      {qr && (
+        <figure className="cert-qr">
+          {/* SVG from tools/qr.py, shown as an image (an <img> SVG cannot run scripts) */}
+          <img src={"data:image/svg+xml;charset=utf-8," + encodeURIComponent(qr)} alt={"QR code: audit record " + c.certificate_id} />
+          <figcaption>Scan for the read-only audit record. The bridge re-verifies the journal hash chain when it is opened.<br />
+            <a className="mono" href={String(a.url)} target="_blank" rel="noreferrer">{String(a.url)}</a></figcaption>
+        </figure>
+      )}
       <p className="cert-disc">{DISCLAIMER}</p>
     </section>
   );

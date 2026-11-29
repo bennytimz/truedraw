@@ -129,9 +129,30 @@ static void f9(void)
           "flood_started=%d order_ms=%" PRIu64 " (baseline %" PRIu64 ") overruns=%" PRIu64 " trips=%u", sp_ok, sp.ms, base.ms, sp.overruns, sp.trips);
 }
 
+/* HOSTLOAD n: n back-to-back normal orders, no gateway flood. Used by tools/hostload.sh to compare host conditions
+ * (console/browser on the same laptop, with and without mitigation). Measurement only: no pass/fail. Runs only when
+ * asked for by name, never in the normal suite. */
+static void hostload(int n)
+{
+    uint64_t t = 0, o = 0, h[8] = {0}, ms_max = 0;
+    int rel = 0;
+    for (int i = 0; i < n; i++) {
+        char label[24];
+        snprintf(label, sizeof(label), "hl%d-%04u", i, (unsigned)((td_now_ns() / 1000000ull) % 10000u));   /* unique order id per run */
+        win_t w = window(label, NULL);
+        t += w.ticks; o += w.overruns; rel += w.released;
+        for (int j = 0; j < 8; j++) h[j] += w.hist[j];
+        if (w.ms > ms_max) ms_max = w.ms;
+    }
+    printf("HOSTLOAD total windows=%d released=%d ticks=%" PRIu64 " overruns=%" PRIu64 " max_order_ms=%" PRIu64
+           " late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 "\n",
+           n, rel, t, o, ms_max, h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]);
+}
+
 int main(int argc, char **argv)
 {
     tt_init(argc, argv);
+    if (g_only && !strcmp(g_only, "HOSTLOAD")) { hostload(argc > 2 ? atoi(argv[2]) : 6); clean_cell(); return 0; }
     printf("ai policy=%d\n", g_policy);
     if (want("F3")) f3();
     if (want("TEL")) tel();

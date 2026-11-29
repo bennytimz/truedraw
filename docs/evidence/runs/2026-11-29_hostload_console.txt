@@ -1,0 +1,73 @@
+# Host-load experiment: operator console on the same laptop as QEMU, 2026-11-29 (tools/hostload.sh; test_ai HOSTLOAD).
+# Order of runs interleaved A B C C B A to spread drift. Each window = one normal order to RELEASED; loop counters differenced per window.
+# QEMU 8.2.2 + KVM (2 vCPU, 1 GB) under WSL2 (6 CPUs visible) on an i5-1155G7, 8 GB. Console = tools/bridge.py + headless Chromium on #cell (live telemetry, 100 ms).
+== hostload mode=baseline windows=8 host=6 CPUs 6.6.87.2-microsoft-standard-WSL2 qemu_pid=2556 qemu_affinity=0-5 date=2026-11-29T21:10:34+01:00
+F9 window=hl0 flood=none released=1 order_ms=17380 ticks=869 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,17,664,186,2,0,0 ilk_trips=0
+F9 window=hl1 flood=none released=1 order_ms=17261 ticks=863 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,12,692,159,0,0,0 ilk_trips=0
+F9 window=hl2 flood=none released=1 order_ms=17299 ticks=865 overruns=6 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,6,632,210,8,2,7 ilk_trips=0
+F9 window=hl3 flood=none released=1 order_ms=17299 ticks=865 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,10,659,193,2,1,0 ilk_trips=0
+F9 window=hl4 flood=none released=1 order_ms=17259 ticks=863 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,10,682,168,2,1,0 ilk_trips=0
+F9 window=hl5 flood=none released=1 order_ms=17298 ticks=865 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,2,678,184,1,0,0 ilk_trips=0
+F9 window=hl6 flood=none released=1 order_ms=17396 ticks=870 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,12,680,175,3,0,0 ilk_trips=0
+F9 window=hl7 flood=none released=1 order_ms=17288 ticks=864 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,5,664,188,7,0,0 ilk_trips=0
+HOSTLOAD total windows=8 released=8 ticks=6924 overruns=6 max_order_ms=17396 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,74,5351,1463,25,4,7
+== hostload mode=console windows=8 host=6 CPUs 6.6.87.2-microsoft-standard-WSL2 qemu_pid=2556 qemu_affinity=0-5 date=2026-11-29T21:13:03+01:00
+== console stack: python3[nice=0 cpus=0-5] chrome-headless[nice=0 cpus=0-5] 
+F9 window=hl0 flood=none released=1 order_ms=17490 ticks=875 overruns=8 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,11,653,187,9,4,11 ilk_trips=0
+F9 window=hl1 flood=none released=1 order_ms=17302 ticks=865 overruns=4 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,9,697,138,9,5,7 ilk_trips=0
+F9 window=hl2 flood=none released=1 order_ms=17437 ticks=872 overruns=8 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,3,618,203,21,11,16 ilk_trips=0
+F9 window=hl3 flood=none released=1 order_ms=17558 ticks=878 overruns=18 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,590,217,30,11,30 ilk_trips=0
+F9 window=hl4 flood=none released=1 order_ms=17298 ticks=865 overruns=1 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,13,689,155,6,1,1 ilk_trips=0
+F9 window=hl5 flood=none released=1 order_ms=17264 ticks=863 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,4,664,177,9,6,3 ilk_trips=0
+F9 window=hl6 flood=none released=1 order_ms=17284 ticks=864 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,5,664,178,10,6,1 ilk_trips=0
+F9 window=hl7 flood=none released=1 order_ms=17278 ticks=864 overruns=1 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,2,676,172,10,2,2 ilk_trips=0
+HOSTLOAD total windows=8 released=8 ticks=6946 overruns=40 max_order_ms=17558 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,47,5251,1427,104,46,71
+== bridge served: 1 telemetry stream(s), 5 requests
+demo_isolate: QEMU (pid 2556, 6 threads) pinned to CPUs 0-2; start the console stack with: taskset -c 3-5 nice -n 10 ...
+== hostload mode=isolated windows=8 host=6 CPUs 6.6.87.2-microsoft-standard-WSL2 qemu_pid=2556 qemu_affinity=0-2 date=2026-11-29T21:15:34+01:00
+== console stack: python3[nice=10 cpus=3-5] chrome-headless[nice=10 cpus=3-5] 
+F9 window=hl0 flood=none released=1 order_ms=17352 ticks=868 overruns=6 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,3,662,173,10,7,13 ilk_trips=0
+F9 window=hl1 flood=none released=1 order_ms=17304 ticks=865 overruns=2 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,1,677,171,6,6,4 ilk_trips=0
+F9 window=hl2 flood=none released=1 order_ms=17281 ticks=864 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,670,190,3,0,1 ilk_trips=0
+F9 window=hl3 flood=none released=1 order_ms=17324 ticks=866 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,2,692,163,8,0,1 ilk_trips=0
+F9 window=hl4 flood=none released=1 order_ms=17348 ticks=867 overruns=2 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,1,666,185,12,0,3 ilk_trips=0
+F9 window=hl5 flood=none released=1 order_ms=17499 ticks=875 overruns=4 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,690,167,10,4,4 ilk_trips=0
+F9 window=hl6 flood=none released=1 order_ms=17481 ticks=874 overruns=4 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,2,641,213,10,6,2 ilk_trips=0
+F9 window=hl7 flood=none released=1 order_ms=17281 ticks=864 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,3,711,149,1,0,0 ilk_trips=0
+HOSTLOAD total windows=8 released=8 ticks=6943 overruns=18 max_order_ms=17499 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,12,5409,1411,60,23,28
+== bridge served: 1 telemetry stream(s), 5 requests
+demo_isolate: QEMU (pid 2556, 6 threads) pinned to CPUs 0-2; start the console stack with: taskset -c 3-5 nice -n 10 ...
+== hostload mode=isolated windows=8 host=6 CPUs 6.6.87.2-microsoft-standard-WSL2 qemu_pid=2556 qemu_affinity=0-2 date=2026-11-29T21:18:04+01:00
+== console stack: python3[nice=10 cpus=3-5] chrome-headless[nice=10 cpus=3-5] 
+F9 window=hl0 flood=none released=1 order_ms=17341 ticks=867 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,1,660,183,16,4,3 ilk_trips=0
+F9 window=hl1 flood=none released=1 order_ms=17441 ticks=872 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,695,171,5,1,0 ilk_trips=0
+F9 window=hl2 flood=none released=1 order_ms=17301 ticks=865 overruns=4 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,1,646,202,9,2,5 ilk_trips=0
+F9 window=hl3 flood=none released=1 order_ms=17280 ticks=864 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,704,158,2,0,0 ilk_trips=0
+F9 window=hl4 flood=none released=1 order_ms=17322 ticks=866 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,676,187,3,0,0 ilk_trips=0
+F9 window=hl5 flood=none released=1 order_ms=17315 ticks=865 overruns=1 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,2,688,168,4,1,2 ilk_trips=0
+F9 window=hl6 flood=none released=1 order_ms=17317 ticks=866 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,1,702,159,3,1,0 ilk_trips=0
+F9 window=hl7 flood=none released=1 order_ms=17321 ticks=866 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,1,645,203,11,4,2 ilk_trips=0
+HOSTLOAD total windows=8 released=8 ticks=6931 overruns=5 max_order_ms=17441 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,6,5416,1431,53,13,12
+== bridge served: 1 telemetry stream(s), 5 requests
+== hostload mode=console windows=8 host=6 CPUs 6.6.87.2-microsoft-standard-WSL2 qemu_pid=2556 qemu_affinity=0-5 date=2026-11-29T21:20:33+01:00
+== console stack: python3[nice=0 cpus=0-5] chrome-headless[nice=0 cpus=0-5] 
+F9 window=hl0 flood=none released=1 order_ms=17292 ticks=865 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,2,650,207,5,1,0 ilk_trips=0
+F9 window=hl1 flood=none released=1 order_ms=17281 ticks=864 overruns=3 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,1,623,220,10,7,3 ilk_trips=0
+F9 window=hl2 flood=none released=1 order_ms=17279 ticks=864 overruns=4 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,2,615,225,12,4,6 ilk_trips=0
+F9 window=hl3 flood=none released=1 order_ms=17302 ticks=865 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,1,639,215,7,1,2 ilk_trips=0
+F9 window=hl4 flood=none released=1 order_ms=17282 ticks=864 overruns=2 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,1,632,210,14,5,2 ilk_trips=0
+F9 window=hl5 flood=none released=1 order_ms=17243 ticks=862 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,634,226,2,0,0 ilk_trips=0
+F9 window=hl6 flood=none released=1 order_ms=17242 ticks=862 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,620,239,3,0,0 ilk_trips=0
+F9 window=hl7 flood=none released=1 order_ms=17393 ticks=870 overruns=1 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,631,229,9,1,0 ilk_trips=0
+HOSTLOAD total windows=8 released=8 ticks=6916 overruns=10 max_order_ms=17393 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,7,5044,1771,62,19,13
+== bridge served: 1 telemetry stream(s), 5 requests
+== hostload mode=baseline windows=8 host=6 CPUs 6.6.87.2-microsoft-standard-WSL2 qemu_pid=2556 qemu_affinity=0-5 date=2026-11-29T21:22:56+01:00
+F9 window=hl0 flood=none released=1 order_ms=17328 ticks=867 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,607,250,6,3,1 ilk_trips=0
+F9 window=hl1 flood=none released=1 order_ms=17439 ticks=872 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,597,269,4,2,0 ilk_trips=0
+F9 window=hl2 flood=none released=1 order_ms=17258 ticks=863 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,625,235,3,0,0 ilk_trips=0
+F9 window=hl3 flood=none released=1 order_ms=17324 ticks=866 overruns=1 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,572,280,6,4,4 ilk_trips=0
+F9 window=hl4 flood=none released=1 order_ms=17257 ticks=863 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,549,312,2,0,0 ilk_trips=0
+F9 window=hl5 flood=none released=1 order_ms=17298 ticks=865 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,561,301,1,1,1 ilk_trips=0
+F9 window=hl6 flood=none released=1 order_ms=17240 ticks=862 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,586,274,1,1,0 ilk_trips=0
+F9 window=hl7 flood=none released=1 order_ms=17297 ticks=865 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,575,286,4,0,0 ilk_trips=0
+HOSTLOAD total windows=8 released=8 ticks=6923 overruns=1 max_order_ms=17439 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,4672,2207,27,11,6

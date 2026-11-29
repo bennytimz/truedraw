@@ -50,6 +50,37 @@ In every window of both tables, all orders were released, no interlock trips occ
 
 With the bridge (`tools/bridge.py`), the console and a headless Chromium all running on the same host as QEMU, the controller recorded **24 overruns in 22 219 ticks**, a worst-case lateness of **112 ms** and a worst-case execution time of 67 ms. Without that host load, the F9 windows above showed 0–2 overruns per window. This is direct evidence that the host, not QNX, is the limiting factor in this setup. For the demo video and for timing evidence, run the console on a second machine, or capture timing with the console closed.
 
+## Console on the same laptop: before / after the demo fix (controlled re-run)
+
+The observation above was a single uncontrolled reading. It was re-measured with `tools/hostload.sh` (raw output: `runs/2026-11-29_hostload_console.txt`):
+- three conditions, two runs each, interleaved A B C C B A;
+- each run is 8 normal orders, all run to RELEASED;
+- the controller's own loop counters are differenced per order.
+
+| Condition | Ticks | Overruns (run 1 + run 2) | Ticks ≥ 5 ms late | Ticks 2–5 ms late | Orders released |
+|---|---|---|---|---|---|
+| A. Baseline: nothing else on the host | 13 847 | 6 + 1 = **7** | 13 | 15 | 16/16 |
+| B. Console + browser, default host scheduling | 13 862 | 40 + 10 = **50** | 84 | 65 | 16/16 |
+| C. Same load + the demo fix (`tools/demo_isolate.sh`) | 13 874 | 18 + 5 = **23** | 40 | 36 | 16/16 |
+
+**The fix (no sudo):** every QEMU thread is pinned to host CPUs 0–2, and the bridge and browser run on CPUs 3–5 at nice 10:
+```
+tools/demo_isolate.sh && $(tools/demo_isolate.sh --prefix) python3 tools/bridge.py
+```
+
+**What it shows:**
+- With the console on the same host, overruns went up about 7× (7 → 50).
+- With the fix, they dropped by about half (50 → 23), but **not back to baseline**.
+- Repeat runs of the same condition varied widely (40 vs 10; 18 vs 5), so these are directions, not precise ratios.
+- Order completion time did not change (max 17.4–17.6 s), there were no interlock trips, and every order was released.
+- The remaining interference is below what Linux can control: WSL2 is itself a Hyper-V VM, so its CPUs are shared with Windows.
+
+**For the demo video:**
+- Best: run the console on a second machine.
+- Otherwise: use the fix above, close other applications, and state on screen that loop timing on a shared laptop is affected by host load.
+
+A browser running on Windows (outside WSL2) is outside the reach of `taskset` and `nice`. It was not measured here.
+
 ## Limits
 
 - Few windows: 3 or 4 per mode. These are observations, not statistics; no percentiles are claimed.

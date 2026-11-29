@@ -16,10 +16,15 @@ TrueDraw telemetry bridge (host side, Zone C). Python standard library only.
 - Replay (GET /api/replay): fetches the controller journal and re-verifies it with tools/replay.py (independent chain
   check). Returns the per-order timelines and certificates.
 - Orders (GET /api/orders): the demo order files in data/orders (synthetic).
+- Audit record (GET /audit/<certificate_id>?h=<journal record hash>): the page the certificate's QR code points to.
+  Read-only. Each request re-reads the journal from the target, re-verifies the whole hash chain (tools/replay.py),
+  checks that the certificate's journal record still has the hash printed in the QR code, and shows the
+  certificate and the order's full event timeline.
 
 Listens on 127.0.0.1 only.
 """
-import argparse, json, os, queue, re, subprocess, sys, threading, time
+import argparse, html, json, os, queue, re, subprocess, sys, threading, time
+from urllib.parse import urlsplit, parse_qs
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -168,6 +173,8 @@ class H(BaseHTTPRequestHandler):
             # the exact prescription text the gateway parses on the target (same file, baked into the image),
             # so the console can show evidence spans by offset
             return self._json({"file": "data/orders/f3_injected_rx.txt", "text": open(os.path.join(ROOT, "data", "orders", "f3_injected_rx.txt")).read()})
+        if path.startswith("/audit/"):
+            return self._audit(path[len("/audit/"):], parse_qs(urlsplit(self.path).query).get("h", [""])[0])
         if path == "/api/replay":
             r = subprocess.run(SSH + [f"cat {replay.JPATH}"], capture_output=True, text=True, timeout=20)
             if r.returncode != 0:
@@ -175,6 +182,42 @@ class H(BaseHTTPRequestHandler):
             recs, ok, bad = replay.parse(r.stdout)
             return self._json(replay.build(recs, ok, bad))
         return self._static(path)
+
+    def _html(self, body, code=200):
+        b = body.encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def _audit(self, cid, h):
+        if not re.fullmatch(r"TD-[0-9A-F]{8}-\d{6}", cid) or (h and not re.fullmatch(r"(0x)?[0-9a-f]{16}", h)):
+            return self._html("<p>Not a TrueDraw certificate id.</p>", 400)
+        r = subprocess.run(SSH + [f"cat {replay.JPATH}"], capture_output=True, text=True, timeout=20)
+        if r.returncode != 0:
+            return self._html("<p>Journal not readable: the QNX target is not reachable from this bridge.</p>", 502)
+        data = replay.build(*replay.parse(r.stdout))
+        o, c = next(((o, c) for o in data["orders"] for c in o["certificates"] if c["certificate_id"] == cid), (None, None))
+        if not o:
+            return self._html(f"<p>No certificate {html.escape(cid)} in this cell's journal.</p>", 404)
+        j = data["journal"]
+        lo, hi = c["audit_reference"]["preparation_seq"]
+        hash_ok = h == c["audit_reference"]["journal_hash"]
+        ok = j["chain_ok"] and hash_ok
+        verdict = (f'<p style="border:2px solid {"#0f766e" if ok else "#b42318"};padding:.6em;font-weight:600">'
+                   f'Journal hash chain: {"VERIFIED" if j["chain_ok"] else "BROKEN at record " + str(j["bad_at"])} '
+                   f'({j["records"]} records, {html.escape(j["verifier"])}). '
+                   f'Record hash from the QR code: {"MATCHES" if hash_ok else "DOES NOT MATCH"} journal record '
+                   f'{c["audit_reference"]["journal_seq"]}.</p><p style="font-size:12px;color:#4a5b68">{html.escape(j["note"])}</p>')
+        rows = "".join(f"<tr><td>{e['seq']}</td><td>{html.escape(e['ev'])}</td><td style='font-family:monospace;font-size:12px'>"
+                       f"{html.escape(' '.join(f'{k}={v}' for k, v in e['fields'].items() if k not in ('order',)))[:300]}</td></tr>"
+                       for e in o["events"] if e["seq"] >= lo and (hi is None or e["seq"] <= hi))
+        timeline = (f"<h2 style='font-size:16px'>Order {html.escape(o['order_id'])}: preparation timeline, journal records {lo}-{hi if hi is not None else 'open'} (outcome {html.escape(str(c['outcome']))})</h2>"
+                    f"<table><tr><th>seq</th><th>event</th><th>fields</th></tr>{rows}</table>")
+        page = replay.cert_html(c, extra=timeline)
+        return self._html(page.replace("<body>", "<body>" + verdict, 1))
 
     def _static(self, path):
         root = self.server.static_dir
