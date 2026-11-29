@@ -26,6 +26,7 @@
 #include "td_ipc.h"
 #include "td_qnx.h"
 #include "td_scale_dev.h"
+#include "td_server.h"
 
 static resmgr_connect_funcs_t connect_funcs;
 static resmgr_io_funcs_t      io_funcs;
@@ -74,9 +75,7 @@ static void sample_once(void)
         D.s.last_error = err;
         D.s.flags = TD_SCALE_F_STALE;
         if (D.s.consecutive_failures >= TD_SCALE_FAULT_AFTER) D.s.flags |= TD_SCALE_F_FAULT;
-        printf("scale t_ns=%" PRIu64 " ev=read_fail seq=%" PRIu64 " errno=%d (%s) consecutive=%u\n",
-               now, D.s.seq, err, strerror(err), D.s.consecutive_failures);
-        fflush(stdout);
+        td_log("scale", "read_fail", "seq=%" PRIu64 " errno=%d (%s) consecutive=%u", D.s.seq, err, strerror(err), D.s.consecutive_failures);
     }
     D.s.age_ns = D.s.sample_ns ? now - D.s.sample_ns : 0;
 }
@@ -141,6 +140,7 @@ int main(int argc, char **argv)
         }
     }
 
+    td_log_async();      /* never block a read (and so the controller and interlock) on a log-file write */
     dispatch_t *dpp = dispatch_create_channel(-1, DISPATCH_FLAG_NOLOCK);
     if (dpp == NULL) { perror("scale: dispatch_create_channel"); return EXIT_FAILURE; }
 
@@ -159,9 +159,8 @@ int main(int argc, char **argv)
     int id = secpol_resmgr_attach(NULL, dpp, &rattr, TD_SCALE_PATH, _FTYPE_ANY, 0,
                                   &connect_funcs, &io_funcs, &attr, &perms_set);
     if (id == -1) { perror("scale: secpol_resmgr_attach"); return EXIT_FAILURE; }
-    printf("scale t_ns=%" PRIu64 " ev=start path=%s timeout_ms=%" PRIu64 " secpol_perms_set=%d api_version=%u\n",
-           td_now_ns(), TD_SCALE_PATH, D.timeout_ns / UINT64_C(1000000), perms_set, TD_SCALE_API_VERSION);
-    fflush(stdout);
+    td_log("scale", "start", "path=%s timeout_ms=%" PRIu64 " secpol_perms_set=%d api_version=%u",
+           TD_SCALE_PATH, D.timeout_ns / UINT64_C(1000000), perms_set, TD_SCALE_API_VERSION);
 
     dispatch_context_t *ctp = dispatch_context_alloc(dpp);
     if (ctp == NULL) { perror("scale: dispatch_context_alloc"); return EXIT_FAILURE; }

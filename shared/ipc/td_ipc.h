@@ -221,6 +221,8 @@ typedef struct {
     /* where the slowest tick of the window spent its time: writing the log file, waiting for the state lock */
     uint64_t worst_exec_log_ns, worst_exec_lock_ns;
     uint32_t worst_exec_state, n_stat_resets;
+    /* ... and blocked in IPC: interlock/rules messages (td_send), /dev/scale reads, /dev/arm calls */
+    uint64_t worst_exec_ipc_ns, worst_exec_scale_ns, worst_exec_arm_ns;
 } td_ctrl_status_rep_t;
 typedef struct { td_hdr_t hdr; char operator_id[TD_ID_LEN]; } td_ctrl_ack_req_t;
 

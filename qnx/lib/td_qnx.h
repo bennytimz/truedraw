@@ -19,5 +19,6 @@ uint64_t td_now_ns(void);
  * The request header's seq must already be set.
  */
 int td_send(int coid, const void *req, size_t req_len, void *rep, size_t rep_len, uint64_t timeout_ns);
+extern __thread uint64_t td_ipc_ns;
 
 #endif

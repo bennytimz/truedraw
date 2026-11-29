@@ -102,6 +102,7 @@ int main(int argc, char **argv)
     free(text);
     name_attach_t *att = name_attach(NULL, TD_RULES_NAME, 0);
     if (!att) { perror("rules: name_attach"); return EXIT_FAILURE; }
+    td_log_async();      /* never block a request (and so the 20 ms controller loop) on a log-file write */
     td_identity_init("rules");
     td_log("rules", "start", "library=%s version=%s products=%d sources=%d", libpath, LIB.version, LIB.n_products, LIB.n_sources);
 

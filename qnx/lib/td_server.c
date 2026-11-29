@@ -8,6 +8,8 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <pthread.h>
+#include <sched.h>
 #include <sys/siginfo.h>
 #include <secpol/secpol.h>
 
@@ -15,14 +17,80 @@
 
 __thread uint64_t td_log_ns;   /* time this thread has spent inside td_log() (write to the log file), for loop diagnostics */
 
+/* Asynchronous logging for real-time processes. A write() to the log file can block for many milliseconds (measured:
+ * 14.8 ms in one 20 ms controller tick), so after td_log_async() a caller only formats the line (time-stamped when
+ * the event happened) into a bounded queue; a SCHED_OTHER writer thread does the file writes. If the queue is full
+ * the line is dropped and counted (the writer reports drops); the log is diagnostics, the journal is the durable
+ * record. Without td_log_async() td_log writes synchronously, as before. */
+#define TDL_N   256
+#define TDL_LEN 512
+static struct {
+    pthread_mutex_t m;
+    pthread_cond_t  cv;
+    char     line[TDL_N][TDL_LEN];
+    uint64_t head, tail, dropped, reported;
+    int      on;
+} TDL = { .m = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER };
+
+static void *tdl_writer(void *arg)
+{
+    (void)arg;
+    char line[TDL_LEN];
+    for (;;) {
+        pthread_mutex_lock(&TDL.m);
+        while (TDL.head == TDL.tail && TDL.dropped == TDL.reported) pthread_cond_wait(&TDL.cv, &TDL.m);
+        uint64_t drop = TDL.dropped - TDL.reported;
+        TDL.reported = TDL.dropped;
+        int have = TDL.head != TDL.tail;
+        if (have) { memcpy(line, TDL.line[TDL.tail % TDL_N], TDL_LEN); TDL.tail++; }
+        pthread_mutex_unlock(&TDL.m);
+        if (drop) printf("log t_ns=%" PRIu64 " ev=log_dropped lines=%" PRIu64 " reason=\"queue full\"\n", td_now_ns(), drop);
+        if (have) fputs(line, stdout);
+        fflush(stdout);
+    }
+    return NULL;
+}
+
+int td_log_async(void)
+{
+    pthread_attr_t a;
+    pthread_attr_init(&a);
+    pthread_attr_setinheritsched(&a, PTHREAD_EXPLICIT_SCHED);
+    pthread_attr_setschedpolicy(&a, SCHED_OTHER);
+    struct sched_param sp = { .sched_priority = 10 };
+    pthread_attr_setschedparam(&a, &sp);
+    pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+    pthread_t t;
+    int r = pthread_create(&t, &a, tdl_writer, NULL);
+    pthread_attr_destroy(&a);
+    if (r == 0) TDL.on = 1;
+    return r;
+}
+
 void td_log(const char *src, const char *ev, const char *fmt, ...)
 {
     uint64_t t0 = td_now_ns();
     va_list ap;
-    printf("%s t_ns=%" PRIu64 " ev=%s ", src, td_now_ns(), ev);
-    va_start(ap, fmt); vprintf(fmt, ap); va_end(ap);
-    putchar('\n');
-    fflush(stdout);
+    if (!TDL.on) {
+        printf("%s t_ns=%" PRIu64 " ev=%s ", src, t0, ev);
+        va_start(ap, fmt); vprintf(fmt, ap); va_end(ap);
+        putchar('\n');
+        fflush(stdout);
+    } else {
+        char buf[TDL_LEN];
+        int n = snprintf(buf, sizeof(buf), "%s t_ns=%" PRIu64 " ev=%s ", src, t0, ev);
+        if (n < 0 || n >= (int)sizeof(buf) - 2) n = (int)sizeof(buf) - 2;
+        va_start(ap, fmt); int m = vsnprintf(buf + n, sizeof(buf) - (size_t)n - 1, fmt, ap); va_end(ap);
+        if (m < 0) m = 0;
+        n += m;
+        if (n > (int)sizeof(buf) - 2) n = (int)sizeof(buf) - 2;
+        buf[n] = '\n'; buf[n + 1] = 0;
+        pthread_mutex_lock(&TDL.m);
+        if (TDL.head - TDL.tail >= TDL_N) TDL.dropped++;
+        else { memcpy(TDL.line[TDL.head % TDL_N], buf, (size_t)n + 2); TDL.head++; }
+        pthread_cond_signal(&TDL.cv);
+        pthread_mutex_unlock(&TDL.m);
+    }
     td_log_ns += td_now_ns() - t0;
 }
 

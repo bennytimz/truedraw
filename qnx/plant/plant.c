@@ -229,6 +229,7 @@ int main(int argc, char **argv)
 
     name_attach_t *att = name_attach(NULL, TD_PLANT_NAME, 0);
     if (att == NULL) { perror("plant: name_attach"); return EXIT_FAILURE; }
+    td_log_async();      /* never block a request (and so the 20 ms controller loop) on a log-file write */
     td_identity_init("plant");
     td_log("plant", "start", "name=%s noise_ug=%d ipc_version=%u params=SYNTHETIC", TD_PLANT_NAME, P.noise_ug, TD_IPC_VERSION);
 

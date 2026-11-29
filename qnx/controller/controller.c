@@ -158,9 +158,19 @@ static struct {
     uint64_t ticks, overruns, max_late_ns;
     /* current timing window (operator-resettable); the since-start counters above are never reset */
     uint64_t w_start_ns, w_ticks, w_overruns, w_max_late_ns, w_max_exec_ns, w_hist[8];
-    uint64_t worst_log_ns, worst_lock_ns; uint32_t worst_state, n_resets;
+    uint64_t worst_log_ns, worst_lock_ns, worst_ipc_ns, worst_scale_ns, worst_arm_ns; uint32_t worst_state, n_resets;
     char     last_event[96];
 } C = { .arm_fd = -1, .scale_fd = -1, .rules = -1, .ilk = -1, .period_ns = 20 * MS, .prio = 20 };
+
+/* time the loop thread spends blocked in device calls (loop diagnostics: where did a slow tick go?) */
+static uint64_t dev_arm_ns, dev_scale_ns;
+static int timed_devctl(uint64_t *acc, int fd, int dcmd, void *data, size_t n, int *info)
+{
+    uint64_t t0 = td_now_ns();
+    int r = devctl(fd, dcmd, data, n, info);
+    *acc += td_now_ns() - t0;
+    return r;
+}
 
 static void event(const char *ev, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 #include <stdarg.h>
@@ -214,17 +224,17 @@ static int arm_motion(int is_move, uint32_t station, int32_t delta)
     int r;
     if (is_move) {
         td_arm_move_t m = { .version = TD_ARM_API_VERSION, .station = station, .permit = C.permit };
-        r = devctl(C.arm_fd, TD_DCMD_ARM_MOVE, &m, sizeof(m), NULL);
+        r = timed_devctl(&dev_arm_ns, C.arm_fd, TD_DCMD_ARM_MOVE, &m, sizeof(m), NULL);
     } else {
         td_arm_plunger_t p = { .version = TD_ARM_API_VERSION, .delta_ul = delta, .rate_ul_s = PLUNGER_RATE_UL_S, .permit = C.permit };
-        r = devctl(C.arm_fd, TD_DCMD_ARM_PLUNGER, &p, sizeof(p), NULL);
+        r = timed_devctl(&dev_arm_ns, C.arm_fd, TD_DCMD_ARM_PLUNGER, &p, sizeof(p), NULL);
     }
     return r;
 }
 
 static void arm_stop(const char *why)
 {
-    int r = C.arm_fd == -1 ? EBADF : devctl(C.arm_fd, TD_DCMD_ARM_STOP, NULL, 0, NULL);
+    int r = C.arm_fd == -1 ? EBADF : timed_devctl(&dev_arm_ns, C.arm_fd, TD_DCMD_ARM_STOP, NULL, 0, NULL);
     event("arm_stop", "why=\"%s\" result=%d", why, r);
 }
 
@@ -322,13 +332,13 @@ static int motion_step(int is_move, uint32_t station, int32_t delta, uint64_t no
 static int read_scale(td_scale_sample_t *s)
 {
     if (C.scale_fd == -1) C.scale_fd = open(TD_SCALE_PATH, O_RDONLY);
-    return C.scale_fd == -1 ? -1 : devctl(C.scale_fd, TD_DCMD_SCALE_READ, s, sizeof(*s), NULL);
+    return C.scale_fd == -1 ? -1 : timed_devctl(&dev_scale_ns, C.scale_fd, TD_DCMD_SCALE_READ, s, sizeof(*s), NULL);
 }
 
 static void tick(uint64_t now)
 {
     /* sensing common to every state */
-    C.arm_ok = C.arm_fd != -1 && devctl(C.arm_fd, TD_DCMD_ARM_STATUS, &C.arm, sizeof(C.arm), NULL) == EOK && C.arm.plant_error == 0;
+    C.arm_ok = C.arm_fd != -1 && timed_devctl(&dev_arm_ns, C.arm_fd, TD_DCMD_ARM_STATUS, &C.arm, sizeof(C.arm), NULL) == EOK && C.arm.plant_error == 0;
     if (C.ticks % 5 == 0) {
         td_heartbeat_req_t hb = { .ctrl_state = SM.state };
         td_ilk_rep_t rep;
@@ -659,6 +669,7 @@ static void *server(void *arg)
             memcpy(rep.win_late_hist, C.w_hist, sizeof(rep.win_late_hist));
             rep.worst_exec_log_ns = C.worst_log_ns; rep.worst_exec_lock_ns = C.worst_lock_ns;
             rep.worst_exec_state = C.worst_state; rep.n_stat_resets = C.n_resets;
+            rep.worst_exec_ipc_ns = C.worst_ipc_ns; rep.worst_exec_scale_ns = C.worst_scale_ns; rep.worst_exec_arm_ns = C.worst_arm_ns;
             pthread_mutex_lock(&JQ.m);
             rep.journal_records = J.n_records; rep.journal_queue_max = JQ.max_depth; rep.journal_errors = JQ.errors;
             pthread_mutex_unlock(&JQ.m);
@@ -691,7 +702,7 @@ static void *server(void *arg)
                 uint32_t ws = C.worst_state;
                 C.w_start_ns = td_now_ns(); C.w_ticks = C.w_overruns = C.w_max_late_ns = C.w_max_exec_ns = 0;
                 memset(C.w_hist, 0, sizeof(C.w_hist));
-                C.worst_log_ns = C.worst_lock_ns = 0; C.worst_state = 0; C.n_resets++;
+                C.worst_log_ns = C.worst_lock_ns = C.worst_ipc_ns = C.worst_scale_ns = C.worst_arm_ns = 0; C.worst_state = 0; C.n_resets++;
                 pthread_mutex_unlock(&mtx);
                 MsgReply(rcvid, EOK, &rep, sizeof(rep));
                 td_log("controller", "loop_stats_reset", "operator=\"%s\" closed_window_ticks=%" PRIu64 " overruns=%" PRIu64
@@ -724,6 +735,7 @@ int main(int argc, char **argv)
 
     struct sched_param sp = { .sched_priority = C.prio };
     int pr = pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
+    td_log_async();      /* the 20 ms loop must never block on a log-file write (measured 14.8 ms) */
     td_identity_init("controller");
     mkdir(TD_VAR, 0755);
     mkdir(TD_VAR "/journal", 0750);
@@ -754,7 +766,7 @@ int main(int argc, char **argv)
         clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL);
         uint64_t deadline = (uint64_t)next.tv_sec * 1000000000ull + (uint64_t)next.tv_nsec;
         uint64_t now = td_now_ns();
-        uint64_t log0 = td_log_ns;
+        uint64_t log0 = td_log_ns, ipc0 = td_ipc_ns, sc0 = dev_scale_ns, arm0 = dev_arm_ns;
         pthread_mutex_lock(&mtx);
         uint64_t lock_ns = td_now_ns() - now;
         C.ticks++; C.w_ticks++;
@@ -769,7 +781,8 @@ int main(int argc, char **argv)
         tick(now);
         uint64_t end = td_now_ns(), exec = end - now;
         if (exec > C.max_exec_ns) C.max_exec_ns = exec;
-        if (exec > C.w_max_exec_ns) { C.w_max_exec_ns = exec; C.worst_log_ns = td_log_ns - log0; C.worst_lock_ns = lock_ns; C.worst_state = st0; }
+        if (exec > C.w_max_exec_ns) { C.w_max_exec_ns = exec; C.worst_log_ns = td_log_ns - log0; C.worst_lock_ns = lock_ns; C.worst_state = st0;
+                                      C.worst_ipc_ns = td_ipc_ns - ipc0; C.worst_scale_ns = dev_scale_ns - sc0; C.worst_arm_ns = dev_arm_ns - arm0; }
         if (end > deadline + C.period_ns) { C.overruns++; C.w_overruns++; }  /* tick finished after the next deadline */
         pthread_mutex_unlock(&mtx);
     }

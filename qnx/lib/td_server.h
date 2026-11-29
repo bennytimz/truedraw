@@ -58,5 +58,7 @@ int td_tick_timer(int chid, uint64_t period_ns, int prio);
 /* Structured log line: "<src> t_ns=<monotonic> ev=<ev> <fmt...>" to stdout, flushed. */
 void td_log(const char *src, const char *ev, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
 extern __thread uint64_t td_log_ns;
+/* Switch td_log to a bounded queue + SCHED_OTHER writer thread (real-time callers never block on the file). 0 = ok. */
+int td_log_async(void);
 
 #endif

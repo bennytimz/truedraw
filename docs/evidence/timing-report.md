@@ -50,6 +50,45 @@ In every window of both tables, all orders were released, no interlock trips occ
 
 With the bridge (`tools/bridge.py`), the console and a headless Chromium all running on the same host as QEMU, the controller recorded **24 overruns in 22 219 ticks**, a worst-case lateness of **112 ms** and a worst-case execution time of 67 ms. Without that host load, the F9 windows above showed 0–2 overruns per window. This is direct evidence that the host, not QNX, is the limiting factor in this setup. For the demo video and for timing evidence, run the console on a second machine, or capture timing with the console closed.
 
+## The 67 ms execution / 112 ms lateness worst case: cause found, fixed where possible
+
+The worst case above (and the "max exec" and "max late" the Cell screen showed) is a since-boot maximum over every
+test. To find its cause, the controller now records where the **slowest tick** of a timing window spent its time:
+- writing the log file;
+- waiting for the state lock;
+- IPC to the interlock and rules;
+- `/dev/scale` reads;
+- `/dev/arm` calls.
+
+`tdctl reset-loop-stats OPERATOR`, also a console button, starts a new window. The since-start counters are never
+reset, and each closed window is written to the controller log, so the full history survives a reset. Raw output:
+`runs/2026-11-30_loop_probes.txt`.
+
+| Finding | Evidence |
+|---|---|
+| **Synchronous log-file writes inside the real-time path.** `td_log` did `fflush` to the log file from the 20 ms SCHED_FIFO thread. The arm driver, plant and interlock did the same inside the requests the loop waits on. | One phase E tick took 15.3 ms, of which **14.8 ms was one log-file write**. During normal orders, one tick waited **106.3 ms in `/dev/arm`** (driver → interlock permit → plant, each logging synchronously before replying). |
+| **Host stalls** (WSL2 reclaiming memory, other load on the laptop). | Whole-guest pauses of 150–600 ms seen in interlock trip logs under memory churn (`docs/evidence/phase-d-intermittent.md`). No guest code can remove these. |
+
+**Fix:**
+- **Asynchronous logging:** every Zone A process (controller, interlock, plant, arm driver, scale driver, rules) logs
+  through a bounded queue drained by a SCHED_OTHER writer thread. Lines keep the time of the event.
+- **Dropped lines:** if the queue is ever full, lines are dropped and counted (`ev=log_dropped`). The log is
+  diagnostics; the journal is the durable record and was already written by its own thread.
+
+**After the fix** (quiet host, same image):
+
+| Window | Ticks | Overruns | Max exec | Max late |
+|---|---|---|---|---|
+| 2 × 6 normal orders | 10 761 | **0** | 11.8 ms (11.6 ms in `/dev/arm`) | 7.8 ms |
+| Whole suite (phases C–F, 6 orders, interlock-loss test) | about 9 800 per controller lifetime | **1** | 8.9 ms | 31.2 ms |
+
+**What remains:**
+- **The 31 ms lateness** came from a tick whose own execution was short (8.9 ms). The thread was woken late: it was
+  preempted, or the vCPU was paused by the host. It is not caused by the loop's own work.
+- **Fixable inside the guest:** blocking log-file writes, now removed.
+- **Not fixable inside the guest:** host stalls. They are why evidence runs should be done on a quiet host. The Cell
+  screen explains this next to the loop numbers.
+
 ## Console on the same laptop: before / after the demo fix (controlled re-run)
 
 The observation above was a single uncontrolled reading. It was re-measured with `tools/hostload.sh` (raw output: `runs/2026-11-29_hostload_console.txt`):

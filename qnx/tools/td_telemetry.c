@@ -78,9 +78,10 @@ static void snapshot(int fd)
                (uint64_t)c.journal_records, (uint64_t)c.journal_queue_max, (uint64_t)c.journal_errors);
         /* loop-timing window since the last operator reset (since-start values above are never reset) */
         printf(",\"win\":{\"start_ns\":%" PRIu64 ",\"ticks\":%" PRIu64 ",\"overruns\":%" PRIu64 ",\"max_late_ns\":%" PRIu64
-               ",\"max_exec_ns\":%" PRIu64 ",\"worst_log_ns\":%" PRIu64 ",\"worst_lock_ns\":%" PRIu64 ",\"worst_state\":\"%s\",\"resets\":%u,\"late_hist\":[",
+               ",\"max_exec_ns\":%" PRIu64 ",\"worst_log_ns\":%" PRIu64 ",\"worst_lock_ns\":%" PRIu64 ",\"worst_ipc_ns\":%" PRIu64 ",\"worst_scale_ns\":%" PRIu64 ",\"worst_arm_ns\":%" PRIu64 ",\"worst_state\":\"%s\",\"resets\":%u,\"late_hist\":[",
                (uint64_t)c.win_start_ns, (uint64_t)c.win_ticks, (uint64_t)c.win_overruns, (uint64_t)c.win_max_late_ns,
                (uint64_t)c.win_max_exec_ns, (uint64_t)c.worst_exec_log_ns, (uint64_t)c.worst_exec_lock_ns,
+               (uint64_t)c.worst_exec_ipc_ns, (uint64_t)c.worst_exec_scale_ns, (uint64_t)c.worst_exec_arm_ns,
                td_state_str(c.worst_exec_state), c.n_stat_resets);
         for (int i = 0; i < 8; i++) printf("%s%" PRIu64, i ? "," : "", (uint64_t)c.win_late_hist[i]);
         printf("]}}");

@@ -139,7 +139,9 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
         if (ver != TD_ARM_API_VERSION) { D.st.malformed++; return EPROTO; }
 
         D.st.motion_cmds_received++;
+        uint64_t t0 = td_now_ns();
         uint32_t why = permit_check(permit);
+        uint64_t t1 = td_now_ns();
         if (why) {
             D.st.motion_cmds_denied++;
             char rs[160];
@@ -150,10 +152,11 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
             return _RESMGR_ERRNO(EPERM);    /* errno-only reply; reasons are in this log line */
         }
         int r = is_move ? plant_arm(TD_ARM_MOVE, mv.station, 0, 0) : plant_arm(TD_ARM_PLUNGER, 0, pl.delta_ul, pl.rate_ul_s);
+        uint64_t t2 = td_now_ns();
         if (r == EOK) D.st.motion_cmds_forwarded++;
-        td_log("arm", "forward", "op=%s order_hash=0x%016" PRIx64 " permit_seq=%u station=%u delta_ul=%d rate=%d plant_result=%d",
+        td_log("arm", "forward", "op=%s order_hash=0x%016" PRIx64 " permit_seq=%u station=%u delta_ul=%d rate=%d plant_result=%d permit_us=%" PRIu64 " plant_us=%" PRIu64,
                is_move ? "move" : "plunger", permit->order_hash, permit->permit_seq,
-               is_move ? mv.station : 0, is_move ? 0 : pl.delta_ul, is_move ? 0 : pl.rate_ul_s, r);
+               is_move ? mv.station : 0, is_move ? 0 : pl.delta_ul, is_move ? 0 : pl.rate_ul_s, r, (t1 - t0) / 1000, (t2 - t1) / 1000);
         if (r != EOK) return r;
         return reply_status(ctp, msg, EOK, 0, 0);
     }
@@ -205,6 +208,7 @@ int main(int argc, char **argv)
         perror("arm: secpol_resmgr_attach");
         return EXIT_FAILURE;
     }
+    td_log_async();      /* never block a request (and so the 20 ms controller loop) on a log-file write */
     td_identity_init("arm");
     td_log("arm", "start", "path=%s ilk_timeout_ms=%" PRIu64 " secpol_perms_set=%d api_version=%u",
            TD_ARM_PATH, D.ilk_timeout_ns / UINT64_C(1000000), perms_set, TD_ARM_API_VERSION);

@@ -329,6 +329,7 @@ int main(int argc, char **argv)
     static int sampler_prio; sampler_prio = tick_prio - 1;
     pthread_t smp;
     if (pthread_create(&smp, NULL, sampler, &sampler_prio) != 0) { perror("interlock: sampler"); return EXIT_FAILURE; }
+    td_log_async();      /* the safety monitor must never block on a log-file write */
     td_identity_init("interlock");
     int restarted = access(marker, F_OK) == 0;
     int mfd = open(marker, O_WRONLY | O_CREAT | O_TRUNC, 0644);

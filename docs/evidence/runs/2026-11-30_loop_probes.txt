@@ -1,0 +1,57 @@
+# Controller loop probes, 2026-11-29/30. QEMU 8.2.2 + KVM, 2 vCPU, quiet host. 'worst' = where the slowest tick of the window
+# spent its time: log-file write (td_log), state-lock wait, IPC to interlock/rules, /dev/scale reads, /dev/arm calls.
+# Each test program restarts the controller only where the test itself does (F6/ILK); 'window' = since that start.
+
+## A. Controller logs asynchronously, other Zone A processes still synchronously (intermediate build)
+RESULT phase_c pass=18 fail=0
+  loop after test_phase_c:
+    since start: ticks=492 overruns=0 max_late=2.0ms max_exec=8.7ms hist=[0, 0, 0, 0, 10, 481, 1, 0]
+    window     : ticks=492 overruns=0 max_late=2.0ms max_exec=8.7ms worst: log=0.0ms lock=0.0ms ipc=6.0ms scale=0.0ms arm=2.4ms state=IDLE resets=0 hist=[0, 0, 0, 0, 10, 481, 1, 0]
+RESULT phase_d pass=27 fail=0
+  loop after test_phase_d:
+    since start: ticks=1475 overruns=0 max_late=3.3ms max_exec=8.7ms hist=[0, 0, 0, 0, 53, 1419, 3, 0]
+    window     : ticks=1475 overruns=0 max_late=3.3ms max_exec=8.7ms worst: log=0.0ms lock=0.0ms ipc=6.0ms scale=0.0ms arm=2.4ms state=IDLE resets=0 hist=[0, 0, 0, 0, 53, 1419, 3, 0]
+RESULT phase_e pass=50 fail=0
+  loop after test_phase_e:
+    since start: ticks=966 overruns=0 max_late=3.7ms max_exec=4.1ms hist=[0, 0, 0, 0, 260, 702, 4, 0]
+    window     : ticks=966 overruns=0 max_late=3.7ms max_exec=4.1ms worst: log=0.0ms lock=0.1ms ipc=0.0ms scale=0.0ms arm=4.0ms state=DRAW resets=0 hist=[0, 0, 0, 0, 260, 702, 4, 0]
+RESULT phase_f pass=11 fail=0
+  loop after test_phase_f:
+    since start: ticks=2766 overruns=0 max_late=3.7ms max_exec=7.6ms hist=[0, 0, 0, 0, 772, 1988, 6, 0]
+    window     : ticks=2766 overruns=0 max_late=3.7ms max_exec=7.6ms worst: log=0.0ms lock=0.0ms ipc=0.4ms scale=0.0ms arm=7.1ms state=INDEPENDENT_CHECK resets=0 hist=[0, 0, 0, 0, 772, 1988, 6, 0]
+HOSTLOAD total windows=6 released=6 trips=0 ticks=5184 overruns=10 max_order_ms=17299 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,0,1481,3673,10,20
+  loop after test_ai HOSTLOAD 6:
+    since start: ticks=8138 overruns=10 max_late=87.4ms max_exec=106.4ms hist=[0, 0, 0, 0, 2328, 5774, 16, 20]
+    window     : ticks=8138 overruns=10 max_late=87.4ms max_exec=106.4ms worst: log=0.0ms lock=0.0ms ipc=0.0ms scale=0.0ms arm=106.3ms state=DRAW resets=0 hist=[0, 0, 0, 0, 2328, 5774, 16, 20]
+RESULT ilk_loss pass=10 fail=0
+  loop after test_ilk_loss:
+    since start: ticks=9804 overruns=11 max_late=87.4ms max_exec=106.4ms hist=[0, 0, 0, 0, 2787, 6959, 26, 32]
+    window     : ticks=9804 overruns=11 max_late=87.4ms max_exec=106.4ms worst: log=0.0ms lock=0.0ms ipc=0.0ms scale=0.0ms arm=106.3ms state=DRAW resets=0 hist=[0, 0, 0, 0, 2787, 6959, 26, 32]
+
+## B. Every Zone A process logs asynchronously (the fix); 2 x 6 normal orders
+HOSTLOAD 6 run 1: overruns=0 max_exec=11.8ms (arm 11.6ms) max_late=7.8ms
+HOSTLOAD 6 run 2: overruns=0 (window over both: ticks=10761 overruns=0 max_exec=11.8ms max_late=7.8ms)
+
+## C. Every Zone A process logs asynchronously; after each test program (phase D's 2 failures here are D-00b/D-00c,
+##    boot-state checks run on a cell that had already processed orders: the probe loop omitted the restart that make
+##    test-target does first. Phase D after a fresh restart: 27/27.)
+RESULT phase_c pass=18 fail=0
+  loop after test_phase_c:
+    window     : ticks=11654 overruns=0 max_late=7.8ms max_exec=11.8ms worst: log=0.0ms lock=0.2ms ipc=0.0ms scale=0.0ms arm=11.6ms state=RECONSTITUTE resets=0 hist=[1, 17, 931, 1307, 61, 9318, 17, 2]
+RESULT phase_d pass=25 fail=2
+  loop after test_phase_d:
+    window     : ticks=12649 overruns=0 max_late=14.3ms max_exec=11.8ms worst: log=0.0ms lock=0.2ms ipc=0.0ms scale=0.0ms arm=11.6ms state=RECONSTITUTE resets=0 hist=[1, 17, 931, 1307, 61, 10302, 27, 3]
+RESULT phase_e pass=50 fail=0
+  loop after test_phase_e:
+    window     : ticks=967 overruns=0 max_late=9.7ms max_exec=3.9ms worst: log=0.0ms lock=0.0ms ipc=0.0ms scale=0.0ms arm=3.9ms state=RECONSTITUTE resets=0 hist=[0, 0, 0, 0, 133, 832, 1, 1]
+RESULT phase_f pass=11 fail=0
+  loop after test_phase_f:
+    window     : ticks=2774 overruns=0 max_late=13.8ms max_exec=3.9ms worst: log=0.0ms lock=0.0ms ipc=0.0ms scale=0.0ms arm=3.9ms state=RECONSTITUTE resets=0 hist=[0, 0, 0, 0, 310, 2457, 5, 2]
+HOSTLOAD total windows=6 released=6 trips=0 ticks=5193 overruns=1 max_order_ms=17397 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,0,671,4500,13,9
+  loop after test_ai HOSTLOAD 6:
+    window     : ticks=8151 overruns=1 max_late=31.2ms max_exec=8.9ms worst: log=0.0ms lock=0.1ms ipc=6.8ms scale=0.0ms arm=1.7ms state=DRAW resets=0 hist=[0, 0, 0, 0, 1031, 7084, 23, 13]
+RESULT ilk_loss pass=10 fail=0
+  loop after test_ilk_loss:
+    window     : ticks=9800 overruns=1 max_late=31.2ms max_exec=8.9ms worst: log=0.0ms lock=0.1ms ipc=6.8ms scale=0.0ms arm=1.7ms state=DRAW resets=0 hist=[0, 0, 0, 0, 1325, 8433, 28, 14]
+
+## Earlier probe, synchronous logging everywhere: phase E fault tests: worst tick 15.3 ms of which 14.8 ms was ONE log-file write (state RECOVERY_RECONCILIATION)
