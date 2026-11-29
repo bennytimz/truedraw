@@ -1,4 +1,4 @@
-# make judge from a CLEAN CLONE of commit 271666e, 2026-11-29. Host i5-1155G7 / 8 GB / WSL2, QEMU 8.2.2 + KVM, 2 vCPU, 1 GB; QNX SDP 8.0 (own licence).
+# make judge from a CLEAN CLONE of commit 271666e (= aa6ccd1 after the 2026-11-29 author-email rewrite; same tree), 2026-11-29. Host i5-1155G7 / 8 GB / WSL2, QEMU 8.2.2 + KVM, 2 vCPU, 1 GB; QNX SDP 8.0 (own licence).
 == KVM: available
 == host: Linux 6.6.87.2-microsoft-standard-WSL2 x86_64; QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18); QNX_TARGET=/home/oluwa/qnx800/target/qnx; commit 271666e
 == 1/6 host unit tests

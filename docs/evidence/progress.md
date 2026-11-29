@@ -292,4 +292,8 @@ Append-only. One entry per gate: files changed, commands run, target used, test 
 
 ## 2026-11-29 — Final clean-clone `make judge` ✅
 
-- A fresh clone of 271666e gives **OVERALL PASS, 141 checks**: F1–F9, CORE, ILK and POWER all pass, and the journal chain verifies (147 records). Evidence: `runs/2026-11-29_judge_clean_clone_final.txt`.
+- A fresh clone of 271666e (now `aa6ccd1`) gives **OVERALL PASS, 141 checks**: F1–F9, CORE, ILK and POWER all pass, and the journal chain verifies (147 records). Evidence: `runs/2026-11-29_judge_clean_clone_final.txt`.
+
+## 2026-11-29: Commit authorship fixed
+
+- Every commit was rewritten to use the GitHub noreply address of **Bennytimz** (author and committer). Names, dates, messages and file trees are unchanged; only the hashes changed. The private repo was force-pushed, and GitHub shows all 23 commits as bennytimz. Old hashes quoted in evidence headers are annotated with their new hashes.
