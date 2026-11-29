@@ -5,6 +5,7 @@
 #   make boot           (re)boot that image in QEMU and wait for "Startup complete" (cell auto-starts)
 #   make test-target    restart the cell on the running target and run the on-target tests
 #   make target         image + boot + test-target
+#   make judge          clean clone -> host tests -> secure image -> boot -> F1-F9 + power cut -> scorecard (build/judge/)
 SHELL := /bin/bash
 
 HOST_CC     ?= gcc
@@ -26,7 +27,7 @@ QNX_BINS   := $(QB)/plant $(QB)/scale_resmgr $(QB)/td_telemetry $(QB)/test_phase
               $(QB)/arm_resmgr $(QB)/interlock $(QB)/rules $(QB)/controller $(QB)/tdctl $(QB)/test_phase_d \
               $(QB)/gateway $(QB)/test_phase_e $(QB)/test_phase_f $(QB)/test_ai
 
-.PHONY: all test-host qnx image boot test-target target clean
+.PHONY: all test-host qnx image boot test-target target judge clean
 all: test-host
 
 # ---------- host ----------
@@ -101,6 +102,9 @@ test-target:
 	ssh $(SSH_OPTS) -p $(SSH_PORT) $(TGT) 'sh $(TDIR)/bin/td_start.sh restart && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_c && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_d && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_e && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_f && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_ai'
 
 target: image boot test-target
+
+judge:
+	tools/judge.sh
 
 $(HB) $(QB):
 	mkdir -p $@
