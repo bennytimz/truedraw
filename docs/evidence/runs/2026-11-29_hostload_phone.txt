@@ -1,0 +1,29 @@
+>>> On the phone (same Wi-Fi) open:  http://192.168.30.254:8081/#cell   and leave the screen on and the page in the foreground.
+>>> waiting up to 120 s for the phone (phone2d) ...
+== hostload mode=phone2d windows=8 host=6 CPUs 6.6.87.2-microsoft-standard-WSL2 qemu_pid=11069 qemu_affinity=0-5 date=2026-11-29T22:43:50+01:00
+== at start: viewers=1 remote=1 rendering3d=0 rendering3d_remote=0
+F9 window=hl0-1107 flood=none released=1 order_ms=17377 ticks=869 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,12,833,19,3,2 ilk_trips=0
+F9 window=hl1-8551 flood=none released=1 order_ms=17239 ticks=862 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,14,838,9,0,1 ilk_trips=0
+F9 window=hl2-6307 flood=none released=1 order_ms=17281 ticks=864 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,5,851,8,0,0 ilk_trips=0
+F9 window=hl3-4109 flood=none released=1 order_ms=17236 ticks=862 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,8,847,7,0,0 ilk_trips=0
+F9 window=hl4-1866 flood=none released=1 order_ms=17304 ticks=865 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,10,847,8,0,0 ilk_trips=0
+F9 window=hl5-9671 flood=none released=1 order_ms=17220 ticks=861 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,10,847,3,1,0 ilk_trips=0
+F9 window=hl6-7407 flood=none released=1 order_ms=17300 ticks=865 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,3,857,5,0,0 ilk_trips=0
+F9 window=hl7-5209 flood=none released=1 order_ms=17298 ticks=865 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,7,850,8,0,0 ilk_trips=0
+HOSTLOAD total windows=8 released=8 trips=0 ticks=6913 overruns=0 max_order_ms=17377 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,69,6770,67,4,3
+== at end:   viewers=1 remote=1 rendering3d=0 rendering3d_remote=0
+
+>>> On the phone (same Wi-Fi) open:  http://192.168.30.254:8081/#cell/3d   and leave the screen on and the page in the foreground.
+>>> waiting up to 120 s for the phone (phone3d) ...
+== hostload mode=phone3d windows=8 host=6 CPUs 6.6.87.2-microsoft-standard-WSL2 qemu_pid=11069 qemu_affinity=0-5 date=2026-11-29T22:47:33+01:00
+== at start: viewers=1 remote=1 rendering3d=1 rendering3d_remote=1
+F9 window=hl0-3325 flood=none released=1 order_ms=17372 ticks=869 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,8,851,10,0,0 ilk_trips=0
+F9 window=hl1-0767 flood=none released=1 order_ms=17282 ticks=864 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,12,842,8,2,0 ilk_trips=0
+F9 window=hl2-8571 flood=none released=1 order_ms=17238 ticks=862 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,7,845,9,1,0 ilk_trips=0
+F9 window=hl3-6330 flood=none released=1 order_ms=17278 ticks=864 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,12,845,5,1,1 ilk_trips=0
+F9 window=hl4-4129 flood=none released=1 order_ms=17283 ticks=864 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,9,844,7,4,0 ilk_trips=0
+F9 window=hl5-1911 flood=none released=1 order_ms=17298 ticks=865 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,8,848,7,2,0 ilk_trips=0
+F9 window=hl6-9709 flood=none released=1 order_ms=17299 ticks=865 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,11,849,5,0,0 ilk_trips=0
+F9 window=hl7-7531 flood=none released=1 order_ms=17315 ticks=866 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,9,852,5,0,0 ilk_trips=0
+HOSTLOAD total windows=8 released=8 trips=0 ticks=6919 overruns=0 max_order_ms=17372 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,76,6776,56,10,1
+== at end:   viewers=1 remote=1 rendering3d=1 rendering3d_remote=1

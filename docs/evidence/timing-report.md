@@ -99,7 +99,11 @@ What this says, without spin:
 - **With GPU rendering (Edge) the 3D view was indistinguishable from baseline** in these two runs (12 and 6 against 11 and 20).
 - **One interlock trip happened in the second software-GL run** (7 of 8 orders released, trips=1). The interlock is designed to trip on a late controller, so this is the safety path working under CPU starvation, but it is a real failed order caused by host load. It is kept, not hidden.
 - **The 2D numbers are noisy**: 10 in one run, 74 in the other, with identical setup. Two runs per mode cannot separate that from real effect; do not read the 2D-vs-baseline gap as established.
-- Not covered by this table: the phone. See "Phone" below.
+- Phone (the page rendered on a phone over Wi-Fi via the read-only bridge; the laptop still runs QEMU and the bridge), 1 run x 8 orders each, raw in `docs/evidence/runs/2026-11-29_hostload_phone.txt`:
+  - phone 2D: 0 overruns, 8/8 released, 0 trips (6,913 ticks; viewer confirmed remote for the whole run)
+  - phone 3D: 0 overruns, 8/8 released, 0 trips (6,919 ticks; the phone's render loop reported rendering for the whole run)
+  - 0 is inside the laptop baseline's run-to-run spread (11, 20), so this shows the phone adds no measurable load, not that it beats baseline. One run per mode.
+- **Recommendation for the demo video:** show the 3D twin on the phone, or in a browser with GPU rendering; do not record with software WebGL on the laptop.
 
 ## Limits
 
