@@ -15,16 +15,16 @@ QCFLAGS     ?= -Vgcc_ntox86_64 -std=gnu11 -Wall -Wextra -Werror -O2 -g -DTD_SW_V
 INC      := -Ishared/ipc -Iqnx/lib -Icore
 SHARED   := shared/ipc/td_ipc.c
 HDRS     := $(wildcard core/*.h shared/ipc/*.h qnx/lib/*.h tests/unit/*.h)
-CORE     := core/td_order.c core/td_druglib.c core/td_rules.c core/td_sm.c core/td_interlock.c core/td_journal.c core/td_grav.c
+CORE     := core/td_order.c core/td_druglib.c core/td_rules.c core/td_sm.c core/td_interlock.c core/td_journal.c core/td_grav.c core/td_rxparse.c
 QNXLIB   := qnx/lib/td_qnx.c qnx/lib/td_server.c
 
 HB := build/host
 QB := build/qnx
 
-UNIT_TESTS := $(HB)/test_td_ipc $(HB)/test_rules $(HB)/test_sm $(HB)/test_interlock $(HB)/test_journal $(HB)/test_grav
+UNIT_TESTS := $(HB)/test_td_ipc $(HB)/test_rules $(HB)/test_sm $(HB)/test_interlock $(HB)/test_journal $(HB)/test_grav $(HB)/test_rxparse
 QNX_BINS   := $(QB)/plant $(QB)/scale_resmgr $(QB)/td_telemetry $(QB)/test_phase_c $(QB)/cpuprobe \
               $(QB)/arm_resmgr $(QB)/interlock $(QB)/rules $(QB)/controller $(QB)/tdctl $(QB)/test_phase_d \
-              $(QB)/gateway $(QB)/test_phase_e $(QB)/test_phase_f
+              $(QB)/gateway $(QB)/test_phase_e $(QB)/test_phase_f $(QB)/test_ai
 
 .PHONY: all test-host qnx image boot test-target target clean
 all: test-host
@@ -72,6 +72,9 @@ $(QB)/test_phase_e: tests/target/test_phase_e.c $(QDEPS) | $(QB)
 $(QB)/test_phase_f: tests/target/test_phase_f.c tests/target/td_target_test.h $(QDEPS) | $(QB)
 	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^) -lsecpol
 
+$(QB)/test_ai: tests/target/test_ai.c tests/target/td_target_test.h $(QDEPS) | $(QB)
+	$(QCC) $(QCFLAGS) $(INC) -o $@ $(filter %.c,$^) -lsecpol
+
 # ---------- target (QEMU via ssh on localhost:$(SSH_PORT)) ----------
 SSH_PORT ?= 2222
 SSH_OPTS := -i $(HOME)/.ssh/truedraw_qnx -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR
@@ -95,7 +98,7 @@ boot:
 	@grep -E "td_start" $(VMDIR)/output/qemu.out || true
 
 test-target:
-	ssh $(SSH_OPTS) -p $(SSH_PORT) $(TGT) 'sh $(TDIR)/bin/td_start.sh restart && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_c && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_d && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_e && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_f'
+	ssh $(SSH_OPTS) -p $(SSH_PORT) $(TGT) 'sh $(TDIR)/bin/td_start.sh restart && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_c && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_d && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_e && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_f && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_ai'
 
 target: image boot test-target
 

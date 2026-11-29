@@ -214,3 +214,23 @@ Append-only. One entry per gate: files changed, commands run, target used, test 
 - `docs/clinical/gravimetric-model.md` sets out the formulas, the assumptions with reasons, and what the check can and cannot detect.
 - CLAUDE.md addendum records the founder's SLM-not-HAM decision.
 - The certificate has no QR code yet.
+
+## 2026-11-29 — F3 (prompt injection) and F9 (gateway CPU flood) ✅; interlock robustness fix
+
+- **F3, the offline AI stand-in** `core/td_rxparse.c`, a deterministic parser:
+  - Each field gets FOUND / INFERRED / UNABLE_TO_DETERMINE with an evidence span.
+  - It abstains on conflicts, never converts unsupported units, never sets an approval, and flags embedded instructions as data.
+  - Host tests: `test_rxparse 14/0`, covering injection, conflicting route, decimal shift, mcg units, missing data, an unsupported drug, and junk JSON.
+  - Gateway `parse` command: on target, F3-01..05 pass. The injected text yields an unsigned draft that is never evaluated or queued, with zero motion. Even if a pharmacist signed what the injection asked for, RULE-006 and RULE-008 reject it.
+- **F9, gateway `flood`:** 2 spinning threads during a real order, measured over one preparation window each (`test_ai.c`):
+
+  | Window | Order time | Ticks ≥ 2 ms late | Overruns |
+  |---|---|---|---|
+  | Baseline | 17.4 s | 0 | 0 |
+  | SCHED_RR 10, no budget | 18.1 s | 8 | 0 |
+  | SCHED_SPORADIC (20 ms / 100 ms) | 17.3 s | 1 | 0 |
+
+  There were no interlock trips. These are QEMU/KVM figures from single windows, not a statistical result.
+- **Robustness fix (found by the Phase F run):** a single plant-read IPC timeout (30 ms) made the interlock read "kit unreadable", trip, and SAFE_STOP a good order. That was fail-safe but brittle. The interlock now reuses the last *good* plant reading only if it is at most 200 ms old (engineering limit, counted as `plant_read_reuse`); older means unreadable, which trips. A read that returns a bad value is never smoothed over.
+- **Full suite (baked secure image):** C 18/0, D 27/0, E 50/0, F 11/0, AI 8/0. Evidence: `runs/2026-11-29_full_suite_f1_f9.txt`.
+- **Open:** the same run that hit the trip also showed 48 ms worst-case lateness, against 6 ms in the next run. The cause is unknown; host/VM scheduling under WSL2 is a candidate.

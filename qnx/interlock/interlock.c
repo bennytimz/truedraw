@@ -62,6 +62,8 @@ static uint64_t last_hb_ns;
 static uint32_t ctrl_state;
 static uint64_t n_identity_rejects;
 static int32_t tolerance_ppm = TD_GRAV_TOLERANCE_PPM_DEFAULT;   /* ENGINEERING DEMO THRESHOLD, not clinical */
+#define PLANT_FRESH_NS (200 * MS)   /* engineering limit: plant readings older than this are unreadable */
+static uint64_t n_plant_read_reuse;
 static int64_t tare_ug;          /* interlock's own tare read for tare_hash (0 = none) */
 static uint64_t tare_hash;
 static char today[8];
@@ -132,8 +134,16 @@ static void gather(uint64_t hash, td_ilk_inputs_t *in, char *kit_detail, size_t 
     }
     in->rule_pass_hash = a ? a->hash : 0;
 
+    /* Bounded freshness, not one-shot: a single late plant reply (IPC timeout 30 ms) reuses the last GOOD reading
+     * if it is at most PLANT_FRESH_NS old; older than that it counts as unreadable (trip). Same principle as the
+     * scale's max_scale_age. A read that succeeds with a bad value is never smoothed over. */
+    static td_kit_rep_t kit_last; static uint64_t kit_last_ns;
     td_kit_rep_t kit;
-    if (a && plant_kit(&kit) == 0) {
+    uint64_t tnow = td_now_ns();
+    int kr = a ? plant_kit(&kit) : -1;
+    if (kr == 0) { kit_last = kit; kit_last_ns = tnow; }
+    else if (a && kit_last_ns && tnow - kit_last_ns <= PLANT_FRESH_NS) { kit = kit_last; kr = 0; n_plant_read_reuse++; }
+    if (a && kr == 0) {
         const char *why = td_kit_check(&a->order, kit.drug, kit.diluent, today);
         in->kit_ok = why == NULL;
         snprintf(kit_detail, kn, "%s", why ? why : "kit ok");
@@ -141,7 +151,10 @@ static void gather(uint64_t hash, td_ilk_inputs_t *in, char *kit_detail, size_t 
         snprintf(kit_detail, kn, "%s", a ? "kit unreadable" : "no approved order");
     }
     td_arm_status_rep_t st;
+    static td_arm_status_rep_t st_last; static uint64_t st_last_ns;
     int ps = plant_status(&st) == 0;
+    if (ps) { st_last = st; st_last_ns = tnow; }
+    else if (st_last_ns && tnow - st_last_ns <= PLANT_FRESH_NS) { st = st_last; ps = 1; n_plant_read_reuse++; }
     in->sash_closed = ps && st.sash_closed;
     in->plunger_active = ps ? (int)st.plunger_active : 1;   /* unreadable plant: assume moving */
     in->force_mn = ps ? st.force_mn : INT32_MAX;
@@ -185,7 +198,7 @@ static void supervise(void)
     uint32_t v = td_ilk_supervise(&K, &in, &LIM, td_now_ns());
     if (v) {
         char rs[160];
-        td_log("interlock", "trip", "reasons=%s kit=\"%s\" order_hash=0x%016" PRIx64, td_ilk_reason_str(v, rs, sizeof(rs)), kd, K.order_hash);
+        td_log("interlock", "trip", "reasons=%s kit=\"%s\" order_hash=0x%016" PRIx64 " plant_read_reuse=%" PRIu64, td_ilk_reason_str(v, rs, sizeof(rs)), kd, K.order_hash, n_plant_read_reuse);
         plant_stop();
     }
 }

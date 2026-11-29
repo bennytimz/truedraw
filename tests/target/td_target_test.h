@@ -34,7 +34,7 @@ static int npass, nfail, g_policy;
 static uint32_t g_seq = 20000;
 static const char *g_only;     /* optional group filter from argv[1], e.g. "F3" */
 
-static int want(const char *group) { return !g_only || !strcmp(g_only, group); }
+__attribute__((unused)) static int want(const char *group) { return !g_only || !strcmp(g_only, group); }
 
 static void check(int ok, const char *id, const char *desc, const char *fmt, ...) __attribute__((format(printf, 4, 5)));
 static void check(int ok, const char *id, const char *desc, const char *fmt, ...)
@@ -158,7 +158,7 @@ static int submit_normal(const char *order_id)
 }
 
 /* Find the last journal record whose body contains all of the given substrings. */
-static int journal_find(const char *must1, const char *must2, char *out, size_t n)
+__attribute__((unused)) static int journal_find(const char *must1, const char *must2, char *out, size_t n)
 {
     FILE *f = fopen(TD_VAR "/journal/controller.jnl", "r");
     if (!f) return -1;
@@ -170,7 +170,7 @@ static int journal_find(const char *must1, const char *must2, char *out, size_t 
     return found;
 }
 
-static long kv_long(const char *body, const char *key)
+__attribute__((unused)) static long kv_long(const char *body, const char *key)
 {
     char k[48];
     snprintf(k, sizeof(k), " %s=", key);

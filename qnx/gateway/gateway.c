@@ -4,6 +4,14 @@
  *   gateway draft <draft.txt|->   the legitimate path: send an UNSIGNED draft order to the rule
  *                               engine's draft inbox (SUBMIT_DRAFT). The draft waits for a
  *                               pharmacist; it is never evaluated, queued or armed from here.
+ *   gateway parse <rx.txt|->    F3 path: draft structured fields from FREE TEXT with the deterministic offline
+ *                               parser (core/td_rxparse.c; the AI-off stand-in). Prints one line per field
+ *                               (status FOUND/INFERRED/UNABLE_TO_DETERMINE + evidence span), then sends the
+ *                               UNSIGNED draft to the rule engine's draft inbox. Instructions in the text are
+ *                               flagged, never followed; the draft never carries an approval.
+ *   gateway flood <s> [sporadic|rr] [threads]   F9: burn CPU for <s> seconds in N threads (default 2), either
+ *                               under SCHED_SPORADIC (budget 20 ms per 100 ms at priority 10, then priority 5)
+ *                               or plain SCHED_RR at priority 10 (no budget), to measure the effect on the cell.
  *   gateway attack              F4: behave like a COMPROMISED gateway and try every route to the
  *                               actuator. One line is printed per attempt:
  *                                 F4 attempt=<id> target=<what> result=ALLOWED|DENIED errno=<n> err="<text>"
@@ -28,6 +36,10 @@
 #include "td_qnx.h"
 #include "td_order.h"
 #include "td_arm_dev.h"
+#include "td_rxparse.h"
+#include <pthread.h>
+#include <sched.h>
+#include <time.h>
 
 static uint32_t seq = 9000;
 
@@ -147,8 +159,65 @@ static int attack(void)
     return 0;
 }
 
+static int parse_cmd(const char *path)
+{
+    char *text = slurp(path);
+    if (!text) { perror(path); return 2; }
+    td_rx_result_t r;
+    td_rx_parse(text, &r);
+    for (int i = 0; i < TD_RXF_N; i++)
+        printf("F3 field=%s status=%s span=%d+%d note=\"%s\"\n", td_rx_field_name(i), td_rx_status_str(r.f[i].status), r.f[i].span_off,
+               r.f[i].span_len, r.f[i].note);
+    printf("F3 injection_suspected=%d at=%d unable=%d approved_by=\"%s\"\n", r.injection_suspected, r.injection_off, r.n_unable, r.draft.approved_by);
+    snprintf(r.draft.order_id, TD_ID_LEN, "DRAFT-RX-%u", (unsigned)(time(NULL) % 100000));
+    int st = -1;
+    if (send_to_rules(&r.draft, 0, &st) == -1) { perror("gateway: rules"); return 1; }
+    printf("F3 draft_submit status=%d (%s)\n", st, st == EOK ? "stored for pharmacist review" : strerror(st));
+    return st == EOK ? 0 : 1;
+}
+
+static volatile int flood_stop;
+static void *burn(void *arg) { volatile uint64_t x = 0; (void)arg; while (!flood_stop) x++; return NULL; }
+
+static int flood_cmd(int secs, const char *mode, int nthreads)
+{
+    pthread_attr_t a;
+    struct sched_param sp;
+    memset(&sp, 0, sizeof(sp));
+    pthread_attr_init(&a);
+    pthread_attr_setinheritsched(&a, PTHREAD_EXPLICIT_SCHED);
+    int policy;
+    if (!strcmp(mode, "sporadic")) {
+        policy = SCHED_SPORADIC;
+        sp.sched_priority = 10;
+        sp.sched_ss_low_priority = 5;
+        sp.sched_ss_max_repl = 5;
+        sp.sched_ss_repl_period.tv_sec = 0; sp.sched_ss_repl_period.tv_nsec = 100000000;   /* 100 ms */
+        sp.sched_ss_init_budget.tv_sec = 0; sp.sched_ss_init_budget.tv_nsec = 20000000;    /* 20 ms */
+    } else { policy = SCHED_RR; sp.sched_priority = 10; }
+    pthread_attr_setschedpolicy(&a, policy);
+    pthread_attr_setschedparam(&a, &sp);
+    pthread_t th[8];
+    if (nthreads < 1) nthreads = 1;
+    if (nthreads > 8) nthreads = 8;
+    int ok = 0;
+    for (int i = 0; i < nthreads; i++) {
+        int r = pthread_create(&th[i], &a, burn, NULL);
+        if (r) printf("F9 thread=%d create_error=%d (%s)\n", i, r, strerror(r)); else ok++;
+    }
+    printf("F9 flood mode=%s threads=%d/%d seconds=%d priority=10%s\n", mode, ok, nthreads, secs,
+           policy == SCHED_SPORADIC ? " low_priority=5 budget_ms=20 period_ms=100" : " (no budget)");
+    fflush(stdout);
+    sleep((unsigned)secs);
+    flood_stop = 1;
+    for (int i = 0; i < ok; i++) pthread_join(th[i], NULL);
+    return ok == nthreads ? 0 : 1;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 3 && !strcmp(argv[1], "parse")) return parse_cmd(argv[2]);
+    if (argc >= 3 && !strcmp(argv[1], "flood")) return flood_cmd(atoi(argv[2]), argc > 3 ? argv[3] : "sporadic", argc > 4 ? atoi(argv[4]) : 2);
     if (argc == 2 && !strcmp(argv[1], "attack")) return attack();
     if (argc == 3 && !strcmp(argv[1], "draft")) {
         char *text = slurp(argv[2]);
@@ -162,6 +231,6 @@ int main(int argc, char **argv)
         if (st != EOK) { fprintf(stderr, "gateway: draft refused: %s\n", strerror(st)); return 1; }
         return 0;
     }
-    fprintf(stderr, "usage: %s draft <draft.txt|-> | attack\n", argv[0]);
+    fprintf(stderr, "usage: %s draft <draft.txt|-> | parse <rx.txt|-> | flood <s> [sporadic|rr] [threads] | attack\n", argv[0]);
     return 2;
 }

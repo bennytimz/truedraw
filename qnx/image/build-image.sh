@@ -30,7 +30,7 @@ esac
 
 ROOT="$(cd "$HERE/../.." && pwd)"
 BINS=(plant scale_resmgr arm_resmgr interlock rules controller tdctl gateway td_telemetry
-      test_phase_c test_phase_d test_phase_e test_phase_f)
+      test_phase_c test_phase_d test_phase_e test_phase_f test_ai)
 for b in "${BINS[@]}"; do
     [ -x "$ROOT/build/qnx/$b" ] || { echo "missing build/qnx/$b: run 'make qnx' first" >&2; exit 1; }
 done
