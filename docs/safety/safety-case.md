@@ -20,7 +20,7 @@
 | Wrong diluent (lidocaine IV) | SR-008 identity/route mismatch blocks workflow | RULE-006, plus the interlock's own barcode check | F1-01..08 | PASS |
 | Ten-fold dose | SR-001 no motion before an approved, validated order | dose-limit rule; interlock arms only on PASS | F2-01..02 | PASS |
 | Neonate + calcium IV | SR-001 | RULE-016 (label) | R16-01..02 | PASS |
-| AI draft is wrong or injected | SR-001, SR-002 | offline parser abstains; draft inbox only; rules still apply | F3-01..05, host `test_rxparse` | PASS |
+| AI draft is wrong or injected | SR-001, SR-002 | offline parser abstains; a language model's answer must pass a strict schema on QNX; draft inbox only; rules still apply | F3-01..08, F3L-* (optional, online), host `test_rxparse`, `test_llmdraft` | PASS |
 | Compromised gateway drives the arm | SR-002 AI gateway cannot reach actuators | QNX security policy (`channel_connect`, `allow_attach`); EPERM at open/connect | F4-00..10, D-11 | PASS |
 | Forged permit, PASS or command | SR-004 forged, stale or replayed messages rejected | kernel-attested `type_id` sender check; one-shot permits | D-05..09, C-09..14 | PASS |
 | Stuck plunger / occlusion | SR-009 abnormal motion → safe stop | controller step check + interlock FORCE trip | F5-00..06 | PASS |

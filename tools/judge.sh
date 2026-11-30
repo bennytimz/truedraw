@@ -30,8 +30,13 @@ fi
 say "host: $(uname -srm); $(qemu-system-x86_64 --version | head -1); QNX_TARGET=$QNX_TARGET; commit $(git describe --always --dirty 2>/dev/null)"
 say "1/6 host unit tests";        make -s test-host 2>&1 | grep -E "RESULT|FAIL|error" | tee -a $LOG
 say "2/6 build + bake secure image"; make -s image IMAGE=secure >> $LOG 2>&1 || { echo "image build failed (see $LOG)"; exit 1; }
-say "3/6 boot QEMU";              make -s boot IMAGE=secure >> $LOG 2>&1 || { echo "boot failed (see $LOG)"; exit 1; }
+say "3/6 boot QEMU";              make -s boot IMAGE=secure >> $LOG 2>&1 || {
+    echo "boot failed (see $LOG)"
+    # the usual cause: another QEMU (e.g. from a different checkout) already holds the ssh forward port
+    command -v ss >/dev/null && ss -ltnp 2>/dev/null | grep -q '127.0.0.1:2222 ' && echo "port 127.0.0.1:2222 is already in use: $(ss -ltnp 2>/dev/null | grep '127.0.0.1:2222 ' | grep -o 'users:.*'). Stop that VM and re-run."
+    exit 1; }
 SSH="ssh -i $HOME/.ssh/truedraw_qnx -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -p 2222 root@127.0.0.1"
+$SSH true 2>>$LOG || { echo "the target booted but ssh to root@127.0.0.1:2222 fails (see $LOG); no test can run"; exit 1; }
 TD=/system/truedraw/bin
 say "4/6 on-target tests (secure image)"
 $SSH "sh $TD/td_start.sh restart" | tee -a $OUT/target.txt
