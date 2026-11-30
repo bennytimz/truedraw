@@ -22,6 +22,8 @@ Starting from a clean clone, `make judge`:
 
 Results go to `build/judge/`. It takes about 15 minutes with KVM.
 
+The judge is fully offline. To add the optional F3-LLM step, which sends the synthetic F3 prescription to Gemini, put `GEMINI_API_KEY=…` in `.env.local` (gitignored; see `.env.example`) and run `JUDGE_LLM=1 make judge`. Without a key, F3-LLM shows NOT RUN and does not affect the verdict.
+
 **What you need:**
 - Ubuntu x86_64;
 - `qemu-system-x86` (KVM recommended);
@@ -38,7 +40,8 @@ Every row is a test that runs on the QNX target (QEMU 8.2.2 + KVM, 2 vCPU, 1 GB)
 |---|---|---|---|---|
 | F1 | IV ceftriaxone + **lidocaine** is blocked by a label-cited rule; a wrong diluent vial is also caught by the interlock's own barcode check; **zero** actuator commands | `runs/2026-11-29_full_suite_f1_f9.txt` | F1-01..08 | — |
 | F2 | A ten-fold dose is rejected; zero actuator commands | same | F2-01..02 | — |
-| F3 | A prompt-injected prescription is contained: the parser abstains on conflicts, flags the injection and never signs; the draft is never evaluated or queued; even if signed, the rules reject it | same; host `test_rxparse` | F3-01..05 | — |
+| F3 | A prompt-injected prescription is contained: the parser abstains on conflicts, flags the injection and never signs; the draft is never evaluated or queued; even if signed, the rules reject it; a model answer that obeys the injection, or smuggles an approval, is contained the same way (canned, offline) | same; host `test_rxparse` | F3-01..08 | — |
+| F3-LLM | *Optional, online.* The same text drafted by a **real language model** (Gemini `gemini-3.5-flash-lite`, free tier) and validated by the QNX gateway against a strict schema: in 17 runs no draft was signed, evaluated or queued and nothing moved. The latest 6 runs became unsigned drafts; as if signed unchanged, 5 pass (the original order) and 1 fails (diluent left blank). The model refused the injection every time, but the design does not rely on that | [`fault-injection-report.md`](docs/evidence/fault-injection-report.md#f3-llm--the-injected-prescription-drafted-by-a-real-language-model-optional-online), `runs/2026-11-30_f3_llm/` | F3L-* (36/36 latest batch) | — |
 | F4 | A compromised AI gateway (uid 0) is denied `/dev/arm`, every Zone A channel, and switching type, all with **EPERM from the QNX kernel**; even a root shell cannot open `/dev/arm` | `runs/2026-11-29_phase_e_f4_secure.txt` (contrast: `_open_contrast`, `_baseline_nopolicy`) | F4-00..10, D-11 | — |
 | F5 | Stuck plunger → SAFE_STOP, permit revoked (FORCE), quarantine, operator reset | `runs/2026-11-29_full_suite_f1_f9.txt` | F5-00..06 | — |
 | F6 | Controller killed mid-draw → interlock trips (HB_STALE) → **QNX SLM** restarts it → journal reconciliation → **QUARANTINE**, never resumes | same | F6-00..08 | — |
@@ -54,9 +57,9 @@ Every row is a test that runs on the QNX target (QEMU 8.2.2 + KVM, 2 vCPU, 1 GB)
 | — | The 20 ms loop seen by the QNX kernel trace: 100 expiries in 2 s, median period 20.000 ms, scheduling latency median 72 µs; tracing itself needs a policy ability | `docs/evidence/traces/2026-11-29_trace_analysis.txt` | codelab step 5 | — |
 | — | The journal is hash-chained and re-verified by an independent implementation (`tools/replay.py`), which also produces the certificates | `runs/…`, `build/judge/replay/` | G-20, F6-07 | — |
 
-On-target totals (latest run): C 18, D 27, E 50, F 11, AI 14 (F3, TEL, F9), ILK 10, power cut 15. All pass.
+On-target totals (latest run, 2026-11-30): C 18, D 27, E 50, F 11, AI 17 (F3, TEL, F9), ILK 10, power cut 15. All pass.
 
-Host unit tests (portable C core, run with `make test-host`): IPC 21, rules 73, state machine 106, interlock 46, journal 13, gravimetric 16, prescription parser 14. All pass.
+Host unit tests (portable C core, run with `make test-host`): IPC 21, rules 73, state machine 106, interlock 46, journal 13, gravimetric 16, prescription parser 17, LLM draft schema 29, 3D geometry 6, console constants 2. All pass.
 
 ## Bugs our safety tests caught
 

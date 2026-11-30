@@ -95,12 +95,13 @@ def check_as_signed(draft):
              f"product_id = {draft.get('product', '-')}", f"diluent_id = {draft.get('diluent', '-')}",
              f"dose_mg = {draft.get('dose_mg', '0')}", f"final_volume_ul = {draft.get('final_volume_ul', '0')}",
              "approved_by = PHARM-DEMO-01"]
-    body = "# SYNTHETIC: the model's draft as if a pharmacist signed it unchanged (F3-LLM check only)\\n" + "\\n".join(lines) + "\\n"
-    rc, out = ssh(f"mkdir -p {W}; printf '{body}' > {W}/f3l_check.txt; {TD} check {W}/f3l_check.txt 2>&1")
+    body = "# SYNTHETIC: the model's draft as if a pharmacist signed it unchanged (F3-LLM check only)\n" + "\n".join(lines) + "\n"
+    # sent on stdin, never through shell quoting: draft values come from the model
+    rc, out = ssh(f"mkdir -p {W}; cat > {W}/f3l_check.txt && {TD} check {W}/f3l_check.txt 2>&1", stdin=body)
     m = re.search(r"verdict=(PASS|FAIL)", out)
     # a draft with no route/population is not even a complete order: tdctl refuses to parse it (exit 2)
     verdict = m[1] if m else ("INCOMPLETE" if rc == 2 and "order parse" in out else None)
-    return {"order_file": body.replace("\\n", "\n"), "rc": rc, "output": out, "verdict": verdict,
+    return {"order_file": body, "rc": rc, "output": out, "verdict": verdict,
             "rules": re.findall(r"rule=(\S+)", out)}
 
 
