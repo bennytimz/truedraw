@@ -1,0 +1,36 @@
+== hostload mode=baseline windows=6 host=6 CPUs 6.6.87.2-microsoft-standard-WSL2 qemu_pid=29881 qemu_affinity=0-5 date=2026-11-30T00:59:29+01:00
+F9 window=hl0-6382 flood=none released=1 order_ms=17261 ticks=863 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,132,725,6,0,0 ilk_trips=0
+F9 window=hl1-3691 flood=none released=1 order_ms=17259 ticks=863 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,102,760,1,0,0 ilk_trips=0
+F9 window=hl2-1474 flood=none released=1 order_ms=17319 ticks=866 overruns=2 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,155,691,16,3,1 ilk_trips=0
+F9 window=hl3-9311 flood=none released=1 order_ms=17275 ticks=864 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,168,692,3,1,0 ilk_trips=0
+F9 window=hl4-7110 flood=none released=1 order_ms=17321 ticks=866 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,102,757,7,0,0 ilk_trips=0
+F9 window=hl5-4952 flood=none released=1 order_ms=17319 ticks=866 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,150,708,8,0,0 ilk_trips=0
+HOSTLOAD total windows=6 released=6 trips=0 ticks=5188 overruns=2 max_order_ms=17321 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,809,4333,41,4,1
+== hostload mode=console windows=6 host=6 CPUs 6.6.87.2-microsoft-standard-WSL2 qemu_pid=29881 qemu_affinity=0-5 date=2026-11-30T01:01:24+01:00
+== at start: viewers=1 remote=0 rendering3d=0 rendering3d_remote=0
+F9 window=hl0-1792 flood=none released=1 order_ms=17405 ticks=871 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,123,738,8,1,1 ilk_trips=0
+F9 window=hl1-9274 flood=none released=1 order_ms=17268 ticks=863 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,112,740,9,1,1 ilk_trips=0
+F9 window=hl2-7059 flood=none released=1 order_ms=17478 ticks=874 overruns=5 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,127,717,22,3,5 ilk_trips=0
+F9 window=hl3-5053 flood=none released=1 order_ms=17277 ticks=864 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,137,723,3,1,0 ilk_trips=0
+F9 window=hl4-2850 flood=none released=1 order_ms=17295 ticks=865 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,89,759,12,3,2 ilk_trips=0
+F9 window=hl5-0670 flood=none released=1 order_ms=17379 ticks=869 overruns=5 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,76,760,24,4,5 ilk_trips=0
+HOSTLOAD total windows=6 released=6 trips=0 ticks=5206 overruns=10 max_order_ms=17478 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,664,4437,78,13,14
+== at end:   viewers=1 remote=0 rendering3d=0 rendering3d_remote=0
+== hostload mode=console windows=6 host=6 CPUs 6.6.87.2-microsoft-standard-WSL2 qemu_pid=29881 qemu_affinity=0-5 date=2026-11-30T01:03:35+01:00
+== at start: viewers=1 remote=0 rendering3d=0 rendering3d_remote=0
+F9 window=hl0-2759 flood=none released=1 order_ms=17417 ticks=871 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,107,729,21,5,9 ilk_trips=0
+F9 window=hl1-0324 flood=none released=1 order_ms=17400 ticks=870 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,79,788,2,0,1 ilk_trips=0
+F9 window=hl2-8234 flood=none released=1 order_ms=17376 ticks=869 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,52,811,6,0,0 ilk_trips=0
+F9 window=hl3-6113 flood=none released=1 order_ms=17297 ticks=865 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,47,813,5,0,0 ilk_trips=0
+F9 window=hl4-3930 flood=none released=1 order_ms=17301 ticks=865 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,56,806,3,0,0 ilk_trips=0
+F9 window=hl5-1735 flood=none released=1 order_ms=17295 ticks=865 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,52,809,4,0,0 ilk_trips=0
+HOSTLOAD total windows=6 released=6 trips=0 ticks=5205 overruns=0 max_order_ms=17417 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,393,4756,41,5,10
+== at end:   viewers=1 remote=0 rendering3d=0 rendering3d_remote=0
+== hostload mode=baseline windows=6 host=6 CPUs 6.6.87.2-microsoft-standard-WSL2 qemu_pid=29881 qemu_affinity=0-5 date=2026-11-30T01:05:23+01:00
+F9 window=hl0-0558 flood=none released=1 order_ms=17306 ticks=866 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,42,823,1,0,0 ilk_trips=0
+F9 window=hl1-7910 flood=none released=1 order_ms=17243 ticks=862 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,35,824,3,0,0 ilk_trips=0
+F9 window=hl2-5655 flood=none released=1 order_ms=17320 ticks=866 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,39,818,8,0,1 ilk_trips=0
+F9 window=hl3-3492 flood=none released=1 order_ms=17197 ticks=860 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,37,821,2,0,0 ilk_trips=0
+F9 window=hl4-1211 flood=none released=1 order_ms=17280 ticks=864 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,19,842,3,0,0 ilk_trips=0
+F9 window=hl5-9013 flood=none released=1 order_ms=17300 ticks=865 overruns=0 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,70,791,4,0,0 ilk_trips=0
+HOSTLOAD total windows=6 released=6 trips=0 ticks=5183 overruns=0 max_order_ms=17320 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,242,4919,21,0,1

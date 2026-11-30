@@ -392,3 +392,58 @@ Append-only. One entry per gate: files changed, commands run, target used, test 
   - The since-start counters are never reset, and each closed window is logged.
   - The controller records how the slowest tick in the window spent its time: writing the log, waiting for the lock,
     and which state it was in.
+- **Loop worst case (67 ms run / 112 ms late):** root cause found. Log writes were synchronous inside the real-time path:
+  14.8 ms in one tick, and 106 ms of waiting in /dev/arm. Every Zone A process now logs asynchronously. After the fix:
+  0 overruns over 2×6 orders, worst execution 11.8 ms. The spikes that remain are host stalls; they are explained on the
+  Cell screen and in `timing-report.md` (commit 5c94c61).
+- **Audit page shows one preparation:** a certificate covers its own begin..end records only. The console lists
+  preparations, not orders, and the bridge `/audit` page filters the same way.
+- **Fault lab observed vs expected:** each scenario F1–F9 shows its expected outcome next to what telemetry showed
+  (states visited, interlock reasons, change in actuator commands, arms and trips) and a pass/fail mark. It is labelled
+  as a live observation; the authoritative verdict stays with `make judge`.
+- **Lidocaine visible in the cell:** a third rack slot holds a stocked look-alike vial (`kit.spare`) that the arm never
+  visits. It appears in 2D and 3D; in F1 the lidocaine and NaCl vials swap places. Kit-vial volumes are now in telemetry
+  (commit ce5f063, full target suite passing).
+
+## Part 2: design overhaul "The clean bench" (2026-11-30)
+- **Tokens:** `console/src/tokens.css`. Stainless/Grille/Graphite/HEPA grey/Gentian, with signal colours for safety states
+  only. Every text pairing was checked for WCAG AA contrast; the non-compliant pairs are listed in the file and not used
+  for text. Fonts: Atkinson Hyperlegible Next for the UI and Mono for measured numbers only, self-hosted (OFL licence
+  files in `console/public/fonts`).
+- **Signature elements:**
+  - A status light bar on every screen, with plain words.
+  - A balance readout: flicker and settle only while weighing, a stable mark once the controller accepts the weighing,
+    and no motion under prefers-reduced-motion.
+  - A syringe rule with a target line and tolerance band, labelled as an engineering threshold.
+- **Screens:**
+  - Cell: the hood as the hero, plus an instrument column and a loop panel with a reset button and a log-scale
+    histogram.
+  - Fault lab: a test protocol sheet.
+  - Verify: the prescription as a paper document, with evidence highlighted on hover or focus.
+  - Certificate: a compounding label and worksheet, with the audit page in the same design.
+  - Order queue: a list with clear states.
+  - 3D twin: the same palette, a light bar coloured by interlock state, real fluid colours and the spare lidocaine
+    vial.
+- **Honesty kept:**
+  - Stale data is struck through or replaced, never shown as current, and the 3D view still never extrapolates.
+  - SIM/measured/software origin tags are on the values.
+  - The controller now publishes its order's target volume and dose, so the console no longer guesses them from the
+    order files.
+- **Tall Man:** verified against the ISMP/FDA 2023 list. Only cefTRIAXone is on it (ISMP table); lidocaine and sodium
+  chloride use plain lettering. Recorded in `docs/clinical/sources.md`.
+- **Per-screen critique, and the decoration removed from each:**
+  - Cell: the HEPA caption and the airflow gradient. Also fixed: the sash drawing, clipped vial labels, a negative
+    telemetry age, empty space, and "all checks hold" shown while inhibited.
+  - 3D: the HUD that duplicated the readouts.
+  - Verify: the ruled paper lines.
+  - Fault lab: the pass stripe that duplicated the result column.
+  - Certificate: the first worksheet rule.
+  - Order queue: prescribed doses moved from the mono font to the UI font. This is a type fix rather than a decoration
+    removed.
+- **Loop overruns with the redesigned console (6 orders per run, interleaved):** baseline 2 and 0; 2D console 10 and 0.
+  This is inside the old console's 10/74. The ≥ 5 ms tail is still about 10× baseline while Chromium shares the laptop.
+  Raw data: `runs/2026-11-30_hostload_redesign.txt`; written up in `timing-report.md`.
+- **Screenshots:** `docs/evidence/screenshots/redesign-*.png`, desktop and phone width, taken from the clean demo image
+  81e5e9b (the certificate shows software 81e5e9b, not dirty).
+- **Full target suite on 81e5e9b:** C 18, D 27, E 50, F 11, AI 14, ILK 10, all pass
+  (`runs/2026-11-30_full_suite_redesign_81e5e9b.txt`).

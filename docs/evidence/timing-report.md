@@ -144,6 +144,21 @@ What this says, without spin:
   - 0 is inside the laptop baseline's run-to-run spread (11, 20), so this shows the phone adds no measurable load, not that it beats baseline. One run per mode.
 - **Recommendation for the demo video:** show the 3D twin on the phone, or in a browser with GPU rendering; do not record with software WebGL on the laptop.
 
+## Redesigned console ("The clean bench", 81e5e9b): does it add loop overruns? (laptop, interleaved)
+
+Same method as above, 6 orders per run, clean image `81e5e9b`, order baseline, console, console, baseline.
+Raw: `docs/evidence/runs/2026-11-30_hostload_redesign.txt`. The 2D Cell screen was open in headless Chromium on the laptop.
+
+| Mode | Run 1 overruns / ticks | Run 2 overruns / ticks | Ticks ≥ 5 ms late (run 1, run 2) |
+|---|---|---|---|
+| baseline (nothing else) | 2 / 5,188 | 0 / 5,183 | 1, 1 |
+| redesigned 2D console | 10 / 5,206 | 0 / 5,205 | 14, 10 |
+
+- **No increase over the old console**: the old 2D console gave 10 and 74 overruns per ~6,950 ticks; the redesign gave 10 and 0 per ~5,200. Both are inside the old console's spread.
+- **The console still adds load on the same host**: the ≥ 5 ms tail is about 10× the baseline in both console runs, and the overruns in run 1 come from that tail. This is the same host-sharing effect as before (Chromium and QEMU share the laptop's cores). The redesign added no continuous animation: the balance flicker runs only while weighing and is off under prefers-reduced-motion. Layout is fixed-width for live numbers, so updates do not re-flow the page.
+- 6/6 orders released in every run, 0 interlock trips.
+- The recommendation is unchanged: record the console on the phone (measured at 0 overruns on 2026-11-29) or on a second machine.
+
 ## Limits
 
 - Few windows: 3 or 4 per mode. These are observations, not statistics; no percentiles are claimed.
