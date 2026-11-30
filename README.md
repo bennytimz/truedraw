@@ -57,7 +57,7 @@ Every row is a test that runs on the QNX target (QEMU 8.2.2 + KVM, 2 vCPU, 1 GB)
 | — | The 20 ms loop seen by the QNX kernel trace: 100 expiries in 2 s, median period 20.000 ms, scheduling latency median 72 µs; tracing itself needs a policy ability | `docs/evidence/traces/2026-11-29_trace_analysis.txt` | codelab step 5 | — |
 | — | The journal is hash-chained and re-verified by an independent implementation (`tools/replay.py`), which also produces the certificates | `runs/…`, `build/judge/replay/` | G-20, F6-07 | — |
 
-On-target totals (latest run, 2026-11-30): C 18, D 27, E 50, F 11, AI 17 (F3, TEL, F9), ILK 10, power cut 15. All pass.
+On-target totals (latest run, clean-clone `make judge` of 9dbfe1c, 148 checks OVERALL PASS: `runs/2026-11-30_judge_clean_clone_9dbfe1c.txt`): C 18, D 27, E 50, F 11, AI 17 (F3, TEL, F9), ILK 10, power cut 15. All pass.
 
 Host unit tests (portable C core, run with `make test-host`): IPC 21, rules 73, state machine 106, interlock 46, journal 13, gravimetric 16, prescription parser 17, LLM draft schema 29, 3D geometry 6, console constants 2. All pass.
 

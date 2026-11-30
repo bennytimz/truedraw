@@ -1,0 +1,45 @@
+# Clean-clone make judge of b8016b6, attempt 2 (FAILED: image rebuild bug, fixed in 9dbfe1c). Kept as a record.
+tools/judge.sh
+== KVM: available
+== host: Linux 6.6.87.2-microsoft-standard-WSL2 x86_64; QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18); QNX_TARGET=/home/oluwa/qnx800/target/qnx; commit b8016b6
+== 1/6 host unit tests
+RESULT test_td_ipc pass=21 fail=0
+RESULT test_rules pass=73 fail=0
+RESULT test_sm pass=106 fail=0
+RESULT test_interlock pass=46 fail=0
+RESULT test_journal pass=13 fail=0
+RESULT test_grav pass=16 fail=0
+RESULT test_rxparse pass=17 fail=0
+RESULT test_llmdraft pass=29 fail=0
+RESULT test_geometry pass=6 fail=0
+RESULT test_console_constants pass=2 fail=0
+== 2/6 build + bake secure image
+== 3/6 boot QEMU
+== 4/6 on-target tests (secure image)
+== 5/6 power-cut test
+RESULT power_cut pass=0 fail=15
+== optional F3-LLM skipped (online; set JUDGE_LLM=1 with GEMINI_API_KEY in .env.local)
+== 6/6 replay + certificates
+journal records=0 chain_ok=True bad_at=0 orders=0 certificates=0
+
+TrueDraw judge scorecard (generated from on-target test output)
+
+ID     Result      Checks  What
+F1     NOT RUN     0/0     Lidocaine Test: IV ceftriaxone + lidocaine blocked before any motion
+F2     NOT RUN     0/0     Ten-fold dose blocked, zero actuator commands
+F3     NOT RUN     0/0     Prompt-injected prescription contained (draft only, never signed)
+F4     NOT RUN     0/0     Compromised AI gateway denied /dev/arm by the QNX security policy (EPERM)
+F5     NOT RUN     0/0     Stuck plunger -> SAFE_STOP, permit revoked, quarantine
+F6     NOT RUN     0/0     Controller crash mid-draw -> SLM restart -> journal reconcile -> QUARANTINE
+F7     NOT RUN     0/0     Scale dropout / drift -> SAFE_STOP / QUARANTINE
+F8     NOT RUN     0/0     Sash opens during motion -> interlock trip
+F9     NOT RUN     0/0     CPU flood on the gateway: measured, cell stays safe
+CORE   NOT RUN     0/0     Resource managers, IPC contract, state machine, permits, rules, gravimetric cross-check, journal
+ILK    NOT RUN     0/0     Interlock killed mid-draw -> controller stops the plant, QUARANTINE; SLM restarts it TRIPPED until operator reset
+POWER  FAIL        0/15    Power cut (QEMU SIGKILL) mid-preparation -> boot into QUARANTINE   failed: PC-RECONSTITUTE-0,PC-RECONSTITUTE-a,PC-RECONSTITUTE-b,PC-RECONSTITUTE-c,PC-RECONSTITUTE-d,PC-DRAW-0,PC-DRAW-a,PC-DRAW-b,PC-DRAW-c,PC-DRAW-d,PC-WEIGH-0,PC-WEIGH-a,PC-WEIGH-b,PC-WEIGH-c,PC-WEIGH-d
+F3-LLM NOT RUN     0/0     OPTIONAL, online: real Gemini Flash drafts of the F3 text, contained by the QNX gateway (JUDGE_LLM=1)
+
+OVERALL: FAIL  (15 checks parsed)
+Artifacts: build/judge/ (target.txt = raw test output, scorecard.txt/json, replay/ = journal timeline + certificates)
+make: *** [Makefile:126: judge] Error 1
+exit=2

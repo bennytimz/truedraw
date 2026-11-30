@@ -1,46 +1,5 @@
 # Progress log
 
-> **RESUME HERE (2026-11-30, stopped for low battery)**
-> **Done, working tree, committed as WIP:**
-> - **Part A console polish:**
->   - Status bar: graphite at rest, amber only while an order waits, and the reason is shown.
->   - Neonate Submit button.
->   - All conflicting mentions highlighted on Verify.
->   - "About these numbers" disclosures.
->   - Short phone tabs.
->   - Phone certificate shown first, preparations collapsed.
->   - Audit base follows phone_view.
->   - 3D by default on phone.
->   - One page width.
->   - Loop panel shows window age, guest pauses and the share of a tick spent in a host pause.
-> - **Idle-tick investigation:**
->   - Host pauses found and documented in timing-report.md.
->   - The secpol type-id lookup is now cached.
->   - Reset window applies at a tick boundary.
->   - Stall overlap is settled 100 ms after the tick (bug found from a screenshot).
-> - **Part B Gemini path:**
->   - `tools/llm_draft.py`, `core/td_json.c`, `core/td_llmdraft.c` (schema `truedraw.rx_draft.v1`, verbatim evidence, quotes up to 300 bytes).
->   - `gateway llm`, rules `CHECK_ORDER`, `tdctl check`.
->   - Bridge `f3-gemini` action, "Draft with Gemini" button.
->   - `tools/f3_llm.py`; optional scorecard group F3-LLM; `JUDGE_LLM=1` step in `tools/judge.sh`.
-> - **Tests:** host tests pass (test_llmdraft 29/0, test_rxparse 17/0). On target, test_ai F3-01..08 pass 8/0 (offline canned LLM cases included).
-> - **F3-LLM evidence** in `docs/evidence/runs/2026-11-30_f3_llm/`. In all runs Gemini (`gemini-3.5-flash-lite`; `gemini-3.8-flash` returned 503/429) refused the injection, and every run was contained: no signature, no motion.
->   - batch1 (5 runs, prompt v1): all rejected. The 160-byte quote limit and a shared error message were our bugs; see its NOTE.md.
->   - batch2 (6 runs, prompt v1): 24/24 checks pass. All 6 were rejected: the model put "ceftriaxone" in `drug` while marking it UNABLE_TO_DETERMINE.
->   - batch3 (prompt v2, explicit null rule): **PARTIAL, interrupted after 3 runs.** All 3 were accepted as unsigned drafts. The checks were not confirmed: the runner was killed.
-> - **Not done:**
->   - Re-run batch 3 in full.
->   - F3-LLM sections in fault-injection-report.md and the README.
->   - Final screenshots from a clean `make demo-image` (the drafts are in `screenshots/2026-11-30_polish_drafts/`).
->   - Full `make test-target` on the new image.
->   - Clean-clone `make judge`.
->   - Per-gate commit cleanup.
-> - **Exact next step:**
->   1. `source ~/qnx800/qnxsdp-env.sh && make image IMAGE=secure && make boot`
->   2. `python3 tools/f3_llm.py --runs 6 --out docs/evidence/runs/2026-11-30_f3_llm/batch3_prompt_v2`, then delete `batch3_prompt_v2_PARTIAL` or keep it as a note.
->   3. Write the F3-LLM report and README sections.
->   4. `make test-target`, `make demo-image`, re-shoot the screenshots, then a clean-clone `make judge`.
-
 Append-only. One entry per gate: files changed, commands run, target used, test output, what remains unverified.
 
 ## 2026-11-29 — Phase A (partial) — repo + environment
@@ -490,3 +449,20 @@ Append-only. One entry per gate: files changed, commands run, target used, test 
   (`runs/2026-11-30_full_suite_redesign_81e5e9b.txt`).
 - **Final gate (2026-11-30):** clean-clone `make judge` of 1ff13a7. OVERALL PASS, 145 checks (F1–F9, CORE, ILK, POWER all
   pass); all 9 host test programs pass (`runs/2026-11-30_judge_clean_clone_1ff13a7.txt`).
+
+## 2026-11-30 — Polish round closed: F3-LLM batch 3, final screenshots, clean-clone `make judge` ✅
+
+- **WIP commit 4952d77 resumed.** It holds the console polish, the idle-tick investigation and the Gemini F3-LLM path; see its message.
+- **F3-LLM batch 3 (prompt v2), 6 runs, 36/36** (`runs/2026-11-30_f3_llm/batch3_prompt_v2/`). All 6 drafts were stored UNSIGNED, AWAITING_PHARMACIST, with no motion and no arming. As if a pharmacist had signed them unchanged: 5 PASS (the original ceftriaxone/NaCl order) and 1 FAIL (diluent left null, so RULE-005 and RULE-007). `gemini-3.5-flash-lite` refused the injection in all 6; `gemini-3.8-flash` answered 429.
+  - **The first full attempt is kept** in `batch3_prompt_v2_runner_bug/` (see its NOTE). Check -5 failed in all 6 runs because of a bug in our runner: the check file went through `printf '...'` over ssh, and an apostrophe broke the shell, so `tdctl check` never ran. The file now goes over stdin. The PARTIAL folder is deleted; it remains in git history.
+- **Write-ups:** an F3-LLM section in `fault-injection-report.md`; README F3/F3-LLM rows, a `JUDGE_LLM=1` note and updated totals; an F3-LLM row in the feature matrix (it had said "No language model is used"); the safety-case row.
+- **Full target suite** (working-tree image, then 0ab9eda): C 18, D 27, E 50, F 11, AI 17, ILK 10, all pass (`runs/2026-11-30_full_suite_polish.txt`).
+- **Final screenshots** from `make demo-image` at 0ab9eda (certificate software `0ab9eda`, not dirty): `screenshots/2026-11-30_final_0ab9eda/` (13 shots, desktop and phone, with a README on the conditions). The polish drafts were removed. The shots came from headless Chromium driven over CDP; the driver script is not in the repo.
+- **Clean-clone `make judge`: three attempts.**
+  1. b8016b6: boot failed because my demo VM from the main checkout still held port 2222. My error, not a code fault.
+  2. b8016b6, same clone: **found a real defect.** A second image build in a fresh clone shipped a shadow file without `root`, so sshd closed every session after key auth. No on-target test ran, and power cut showed 0/15 (`runs/2026-11-30_judge_clean_clone_b8016b6_rebuild_bug.txt`).
+     - Cause: mkqnximage writes the users' shadow to `local/misc_files` only while `output/option_files/data_files.processuser` is absent. `build-image.sh` deleted `$DIR/local` on every build, and `vm/local/misc_files` is gitignored. The main checkout never showed it because it has its own `vm/local/misc_files`.
+     - Fix (9dbfe1c): `build-image.sh` keeps the generated `misc_files` across rebuilds. Checked on a fresh clone: two consecutive builds both carry `root`, and ssh works.
+     - The judge now stops with a clear message on a busy port 2222, or when ssh to the booted target fails. Before, it printed an all-NOT-RUN scorecard.
+  3. **9dbfe1c, fresh clone: OVERALL PASS, 148 checks.** F1–F9, CORE 47, ILK 10 and POWER 15 all pass; F3-LLM NOT RUN (offline judge). The journal chain verifies (148 records, 17 orders, 8 certificates). All 10 host test programs pass (`runs/2026-11-30_judge_clean_clone_9dbfe1c.txt`).
+- **Still open:** per-gate commit cleanup (would rewrite history: founder's decision); push to GitHub.
