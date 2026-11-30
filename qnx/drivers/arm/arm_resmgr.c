@@ -167,8 +167,12 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *ocb)
         if (r != EOK) return r;
         return reply_status(ctp, msg, EOK, 0, 0);
     }
-    case TD_DCMD_ARM_STATUS:
+    case TD_DCMD_ARM_STATUS: {
+        uint64_t t0 = td_now_ns();
         refresh_status();
+        uint64_t d = td_now_ns() - t0;   /* diagnostics: time spent waiting on the plant for one status */
+        if (d > 2000000ull) td_log("arm", "slow_status", "plant_ms=%.2f client_pid=%d", d / 1e6, ctp->info.pid);
+    }
         memcpy(_IO_OUTPUT_PAYLOAD(msg), &D.st, sizeof(D.st));
         return reply_status(ctp, msg, EOK, 0, sizeof(D.st));
     default:

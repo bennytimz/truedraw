@@ -10,13 +10,21 @@ export function StatusBar({ t, stale }: { t: Telemetry; stale: boolean }) {
   const c = ok(t.ctrl) ? t.ctrl : undefined;
   const tone = toneOfIlk(k?.state, stale);
   const why = reasonList(k?.reasons);
+  // Inhibited has two faces. At rest (no order in the cell) it is the normal, safe idle state: a calm graphite strip with
+  // a small amber dot. Full amber only while an order is actually waiting on the checks, so amber keeps meaning "attention".
+  const resting = tone === "inhibited" && !!c && (["IDLE", "BOOT", "SELF_TEST", "HOMING"].includes(c.state) || !c.order);
   let text: string;
   if (tone === "unknown") text = t.link !== "up" ? "No link to the QNX target: interlock state unknown" : "Telemetry is stale: interlock state unknown";
   else if (tone === "armed") text = `Armed for ${c?.order || "the current order"}: motion permitted while every check holds`;
   else if (tone === "tripped") text = `Tripped: ${why[0] ?? "safety condition"}. Motion stopped until an operator reset`;
-  else text = c && ["IDLE", "BOOT", "SELF_TEST", "HOMING"].includes(c.state) ? "Inhibited: no order armed, no motion permitted" : `Inhibited: waiting for checks${why.length ? ` (${why[0]})` : ""}`;
+  else {
+    // why it waits: the interlock's live reasons, else the refusal the controller recorded ("interlock refused: KIT (...)")
+    const refused = /interlock refused: (.*)$/.exec(c?.last ?? "")?.[1];
+    const w = why[0] ?? refused;
+    text = resting ? "Inhibited: no order in the cell, no motion permitted" : `Inhibited: ${c?.order || "the order"} is waiting on checks${w ? `. ${w}` : ""}`;
+  }
   return (
-    <div className={`statusbar sb-${tone}`} role="status" aria-live="polite" title={k ? `interlock ${k.state} ${k.reasons}` : ""}>
+    <div className={`statusbar sb-${resting ? "rest" : tone}`} role="status" aria-live="polite" title={k ? `interlock ${k.state} ${k.reasons}` : ""}>
       <span className="sb-lamp" aria-hidden="true" />
       <span className="sb-text">{text}</span>
     </div>

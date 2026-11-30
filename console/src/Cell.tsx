@@ -185,16 +185,25 @@ function Instruments({ t, stale, ageMs }: { t: Telemetry; stale: boolean; ageMs:
 function LoopPanel({ t, stale, run, busy, readonly }: { t: Telemetry; stale: boolean; run: (a: string) => void; busy: boolean; readonly: boolean }) {
   const c = ok(t.ctrl) ? t.ctrl : undefined;
   const w = c?.win;
+  const age = w?.age_ns !== undefined ? w.age_ns / 1e9 : undefined;
   return (
     <div className="loop-panel">
-      <Section title="Control loop" className="loop-sec" aside={<button className="btn quiet" disabled={busy || readonly} onClick={() => run("reset-loop-stats")} title="Start a new timing window. The since-start totals are kept and the closed window is logged.">Reset window</button>}>
+      <Section title="Control loop" className="loop-sec" aside={<button className="btn quiet" disabled={busy || readonly} onClick={() => run("reset-loop-stats")} title="Start a new timing window at the next tick. The since-start totals are kept and the closed window is logged.">Reset window</button>}>
         <KV k="Period"><Val v={c ? c.period_ns / 1e6 : undefined} unit="ms" stale={stale} w={3} /></KV>
-        <KV k="This window"><span className="pair"><Val v={w?.ticks} unit="ticks" stale={stale} /><Val v={w?.overruns} unit="overruns" stale={stale} /></span></KV>
+        <KV k="This window" hint={w ? `${w.ticks.toLocaleString("en-GB")} ticks` : undefined}><span className="pair"><Val v={age} unit="s long" stale={stale} /><Val v={w?.overruns} unit="overruns" stale={stale} /></span></KV>
         <KV k="Worst tick"><span className="pair"><Val v={w ? w.max_exec_ns / 1e6 : undefined} unit="ms run" digits={1} stale={stale} /><Val v={w ? w.max_late_ns / 1e6 : undefined} unit="ms late" digits={1} stale={stale} /></span></KV>
-        {w && w.max_exec_ns > 5e6 && <p className="small muted worst">Slowest tick ({words(w.worst_state).toLowerCase()}): {breakdown(w)}</p>}
+        <KV k="Host paused guest" hint="A priority-60 probe on each virtual CPU saw no CPU time for 2 ms or more: the host (WSL2/Hyper-V, KVM) paused the guest">
+          <span className="pair"><Val v={w?.stalls} unit="times" stale={stale} /><Val v={w?.stall_max_ns !== undefined ? w.stall_max_ns / 1e6 : undefined} unit="ms max" digits={1} stale={stale} /></span></KV>
+        {w && w.max_exec_ns > 3e6 && <p className="small muted worst">Slowest tick ({words(w.worst_state).toLowerCase()}): {breakdown(w)}</p>}
         <KV k="Since start"><span className="pair"><Val v={c?.ticks} unit="ticks" stale={stale} /><Val v={c?.overruns} unit="overruns" stale={stale} /></span></KV>
         <LogHist h={w?.late_hist ?? c?.late_hist} />
-        <p className="small muted">Wake-up lateness of the 20 ms SCHED_FIFO loop, log scale. Below 1–2 ms this is the 1 ms clock tick. Spikes come from the laptop host pausing the QEMU guest, which no code inside it can prevent. Log writes no longer block the loop (docs/evidence/timing-report.md). Emulator figures, not hardware guarantees.</p>
+        <p className="small muted loop-line">Wake-up lateness of the 20 ms SCHED_FIFO loop, log scale. QEMU figures, not hardware guarantees.</p>
+        <details className="about small">
+          <summary>About these numbers</summary>
+          <p>Below 1–2 ms, lateness is the target's 1 ms clock tick, not load. Each window starts on a tick boundary when you press Reset window; the since-start totals are never reset, and every closed window is written to the controller log.</p>
+          <p>A guest-stall probe (one priority-60 thread per virtual CPU, 1 ms period) records every moment a CPU ran nothing for 2 ms or more. No guest thread can delay a priority-60 thread that long, so the host paused the virtual CPU. The slowest tick's time is split into that pause and real time in IPC, device calls and logging. Spikes of tens of milliseconds line up with these pauses; a kernel trace of a slow idle tick showed every guest thread running several times slower at once, which is the host time-slicing the virtual CPUs (docs/evidence/timing-report.md).</p>
+          <p>For a clean recording: close other applications on the laptop, press Reset window, and let it run before reading the figures. Viewing on a phone adds no measurable load.</p>
+        </details>
       </Section>
     </div>
   );
@@ -204,7 +213,10 @@ function breakdown(w: NonNullable<import("./types").Ctrl["win"]>) {
   const parts: [string, number][] = [["/dev/arm", w.worst_arm_ns], ["interlock and rules IPC", w.worst_ipc_ns], ["/dev/scale", w.worst_scale_ns], ["log write", w.worst_log_ns], ["lock wait", w.worst_lock_ns]];
   const known = parts.reduce((a, [, v]) => a + v, 0);
   const rest = Math.max(0, w.max_exec_ns - known);
-  return [...parts.filter(([, v]) => v > 2e5).map(([n, v]) => `${n} ${(v / 1e6).toFixed(1)} ms`), `own work or preemption ${(rest / 1e6).toFixed(1)} ms`].join(", ");
+  const ms = (v: number) => `${(v / 1e6).toFixed(1)} ms`;
+  const txt = [...parts.filter(([, v]) => v > 2e5).map(([n, v]) => `${n} ${ms(v)}`), `own work or preemption ${ms(rest)}`].join(", ");
+  const st = w.worst_stall_ns ?? 0;
+  return st > 5e5 ? `${txt}. ${ms(st)} of this tick fell inside a host pause of the guest (overlapping the items above).` : `${txt}. No host pause of 2 ms or more was detected during it.`;
 }
 
 function LogHist({ h }: { h?: number[] }) {

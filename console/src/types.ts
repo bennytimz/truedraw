@@ -7,7 +7,10 @@ export type Ctrl = {
   final_volume_ul?: number; dose_mg?: number;   // of the order the controller holds (0 = none)
   /** timing window since the last operator reset (the since-start fields above are never reset) */
   win?: { start_ns: number; ticks: number; overruns: number; max_late_ns: number; max_exec_ns: number; worst_log_ns: number;
-    worst_lock_ns: number; worst_ipc_ns: number; worst_scale_ns: number; worst_arm_ns: number; worst_state: string; resets: number; late_hist: number[] };
+    worst_lock_ns: number; worst_ipc_ns: number; worst_scale_ns: number; worst_arm_ns: number; worst_state: string; resets: number; late_hist: number[];
+    /** guest-stall probe: how much of the slowest tick fell inside a host pause of the guest; pauses this window */
+    worst_stall_ns?: number; stalls?: number; stall_max_ns?: number; age_ns?: number };
+  stalls?: number; stall_max_ns?: number;   // since start
 };
 export type Ilk = {
   ok: 1; origin: "software"; state: string; reasons: string; permit_seq: number; order_hash: string; arms: number;
@@ -25,5 +28,9 @@ export type Telemetry = {
   v?: number; t_ns?: number; rx_ms?: number; link: "up" | "down";
   ctrl?: Ctrl | Down; ilk?: Ilk | Down; arm?: Arm | Down; scale?: Scale | Down; kit?: Kit | Down;
 };
-export type ActionResult = { action: string; label: string; rc: number; output: string; findings: Record<string, string>[]; ms: number; at: number };
+export type ActionResult = { action: string; label: string; rc: number; output: string; findings: Record<string, string>[]; ms: number; at: number;
+  /** f3-gemini only: what the host-side drafter reported (never the key) and the model's raw text, verbatim */
+  drafter?: { model?: string; model_version?: string; latency_ms?: number; finish_reason?: string; error?: string; attempts?: { model: string; result: string }[] };
+  model_raw_output?: string };
+export type Mode = { readonly: boolean; llm_available?: boolean; audit_base?: string };
 export type Order = Record<string, string> & { file: string; comment: string };

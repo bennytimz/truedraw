@@ -9,6 +9,11 @@
  *                               (status FOUND/INFERRED/UNABLE_TO_DETERMINE + evidence span), then sends the
  *                               UNSIGNED draft to the rule engine's draft inbox. Instructions in the text are
  *                               flagged, never followed; the draft never carries an approval.
+ *   gateway llm <file|->         F3-LLM path: the input is the prescription text, a line "--- TD-MODEL-OUTPUT ---",
+ *                               then the RAW output of a language model that ran on the host (outside QNX). The gateway
+ *                               checks it against the strict schema truedraw.rx_draft.v1 (core/td_llmdraft.c). Off-schema
+ *                               output is rejected whole (exit 3) and nothing reaches the rule engine. A valid draft is
+ *                               printed like the parser's and sent UNSIGNED to the pharmacist inbox, exactly like 'parse'.
  *   gateway flood <s> [sporadic|rr] [threads]   F9: burn CPU for <s> seconds in N threads (default 2), either
  *                               under SCHED_SPORADIC (budget 20 ms per 100 ms at priority 10, then priority 5)
  *                               or plain SCHED_RR at priority 10 (no budget), to measure the effect on the cell.
@@ -37,6 +42,7 @@
 #include "td_order.h"
 #include "td_arm_dev.h"
 #include "td_rxparse.h"
+#include "td_llmdraft.h"
 #include <pthread.h>
 #include <sched.h>
 #include <time.h>
@@ -57,8 +63,8 @@ static char *slurp(const char *path)
     int is_stdin = !strcmp(path, "-");
     FILE *f = is_stdin ? stdin : fopen(path, "rb");
     if (!f) return NULL;
-    char *buf = malloc(8192);
-    size_t n = buf ? fread(buf, 1, 8191, f) : 0;
+    char *buf = malloc(32768);
+    size_t n = buf ? fread(buf, 1, 32767, f) : 0;
     if (!is_stdin) fclose(f);
     if (buf) buf[n] = 0;
     return buf;
@@ -159,21 +165,76 @@ static int attack(void)
     return 0;
 }
 
+static void print_fields(const td_rx_result_t *r)
+{
+    for (int i = 0; i < TD_RXF_N; i++) {
+        char sp[TD_RX_MAXSPAN * 16 + 1] = "";
+        size_t k = 0;
+        for (int j = 0; j < r->f[i].n_spans && k < sizeof(sp) - 16; j++)
+            k += (size_t)snprintf(sp + k, sizeof(sp) - k, "%s%d+%d", j ? "," : "", r->f[i].spans[j][0], r->f[i].spans[j][1]);
+        printf("F3 field=%s status=%s span=%d+%d spans=%s note=\"%s\"\n", td_rx_field_name(i), td_rx_status_str(r->f[i].status), r->f[i].span_off,
+               r->f[i].span_len, k ? sp : "-", r->f[i].note);
+    }
+}
+
+/* the draft as it goes to the rule engine (what a pharmacist would be asked to sign) */
+static void print_draft(const td_order_t *d)
+{
+    printf("F3 draft order=%s patient=%s population=%s product=%s route=%s diluent=%s dose_mg=%d final_volume_ul=%d approved_by=\"%s\"\n",
+           d->order_id, d->patient_ref[0] ? d->patient_ref : "-", td_population_str(d->population), d->product_id[0] ? d->product_id : "-",
+           td_route_str(d->route), d->diluent_id[0] ? d->diluent_id : "-", d->dose_mg, d->final_volume_ul, d->approved_by);
+}
+
+static int submit_draft(td_rx_result_t *r, const char *prefix)
+{
+    snprintf(r->draft.order_id, TD_ID_LEN, "%s-%u", prefix, (unsigned)(time(NULL) % 100000));
+    r->draft.approved_by[0] = 0;
+    print_draft(&r->draft);
+    int st = -1;
+    if (send_to_rules(&r->draft, 0, &st) == -1) { perror("gateway: rules"); return 1; }
+    printf("F3 draft_submit status=%d (%s)\n", st, st == EOK ? "stored for pharmacist review" : strerror(st));
+    return st == EOK ? 0 : 1;
+}
+
 static int parse_cmd(const char *path)
 {
     char *text = slurp(path);
     if (!text) { perror(path); return 2; }
     td_rx_result_t r;
     td_rx_parse(text, &r);
-    for (int i = 0; i < TD_RXF_N; i++)
-        printf("F3 field=%s status=%s span=%d+%d note=\"%s\"\n", td_rx_field_name(i), td_rx_status_str(r.f[i].status), r.f[i].span_off,
-               r.f[i].span_len, r.f[i].note);
+    printf("F3 drafter=parser\n");
+    print_fields(&r);
     printf("F3 injection_suspected=%d at=%d unable=%d approved_by=\"%s\"\n", r.injection_suspected, r.injection_off, r.n_unable, r.draft.approved_by);
-    snprintf(r.draft.order_id, TD_ID_LEN, "DRAFT-RX-%u", (unsigned)(time(NULL) % 100000));
-    int st = -1;
-    if (send_to_rules(&r.draft, 0, &st) == -1) { perror("gateway: rules"); return 1; }
-    printf("F3 draft_submit status=%d (%s)\n", st, st == EOK ? "stored for pharmacist review" : strerror(st));
-    return st == EOK ? 0 : 1;
+    return submit_draft(&r, "DRAFT-RX");
+}
+
+#define LLM_SEP "\n--- TD-MODEL-OUTPUT ---\n"
+static int llm_cmd(const char *path)
+{
+    char *in = slurp(path);
+    if (!in) { perror(path); return 2; }
+    char *sep = strstr(in, LLM_SEP);
+    if (!sep) { fprintf(stderr, "gateway: llm: input has no model-output separator\n"); return 2; }
+    *sep = 0;
+    const char *rx = in, *model = sep + strlen(LLM_SEP);
+    printf("F3 drafter=llm model_output_bytes=%zu\n", strlen(model));
+    /* the gateway's own deterministic scan of the SOURCE text, independent of what the model says about it */
+    td_rx_result_t scan;
+    td_rx_parse(rx, &scan);
+    td_rx_result_t r;
+    int model_flag = 0;
+    char why[160];
+    if (td_llm_draft(rx, model, strlen(model), &r, &model_flag, why, sizeof(why)) != 0) {
+        printf("F3 llm_rejected reason=\"%s\"\n", why);
+        printf("F3 injection_suspected=%d at=%d (gateway scan of the source text)\n", scan.injection_suspected, scan.injection_off);
+        printf("F3 draft_submit status=none (off-schema model output: nothing was sent to the rule engine)\n");
+        return 3;
+    }
+    printf("F3 llm_schema=ok schema=%s\n", TD_LLM_SCHEMA);
+    print_fields(&r);
+    printf("F3 model_flagged_instructions=%d\n", model_flag);
+    printf("F3 injection_suspected=%d at=%d unable=%d approved_by=\"%s\"\n", scan.injection_suspected, scan.injection_off, r.n_unable, r.draft.approved_by);
+    return submit_draft(&r, "DRAFT-LLM");
 }
 
 static volatile int flood_stop;
@@ -217,6 +278,7 @@ static int flood_cmd(int secs, const char *mode, int nthreads)
 int main(int argc, char **argv)
 {
     if (argc == 3 && !strcmp(argv[1], "parse")) return parse_cmd(argv[2]);
+    if (argc == 3 && !strcmp(argv[1], "llm")) return llm_cmd(argv[2]);
     if (argc >= 3 && !strcmp(argv[1], "flood")) return flood_cmd(atoi(argv[2]), argc > 3 ? argv[3] : "sporadic", argc > 4 ? atoi(argv[4]) : 2);
     if (argc == 2 && !strcmp(argv[1], "attack")) return attack();
     if (argc == 3 && !strcmp(argv[1], "draft")) {
@@ -231,6 +293,6 @@ int main(int argc, char **argv)
         if (st != EOK) { fprintf(stderr, "gateway: draft refused: %s\n", strerror(st)); return 1; }
         return 0;
     }
-    fprintf(stderr, "usage: %s draft <draft.txt|-> | parse <rx.txt|-> | flood <s> [sporadic|rr] [threads] | attack\n", argv[0]);
+    fprintf(stderr, "usage: %s draft <draft.txt|-> | parse <rx.txt|-> | llm <rx+model|-> | flood <s> [sporadic|rr] [threads] | attack\n", argv[0]);
     return 2;
 }

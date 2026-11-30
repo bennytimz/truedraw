@@ -9,6 +9,7 @@ const RUN: Record<string, string> = {
   "normal_ceftriaxone_iv.txt": "order-normal",
   "f1_lidocaine_iv.txt": "f1-lidocaine",
   "f2_tenfold.txt": "f2-tenfold",
+  "neonate_calcium_iv.txt": "order-neonate",
 };
 
 export function Queue({ orders, t, stale, run, busy, last }: {
@@ -16,7 +17,7 @@ export function Queue({ orders, t, stale, run, busy, last }: {
 }) {
   const c = ok(t.ctrl) ? t.ctrl : undefined;
   return (
-    <div className="page narrow">
+    <div className="page">
       <div className="now-strip">
         <div><span className="lbl">Cell</span><State s={c?.state} kind="ctrl" stale={stale} /></div>
         <div><span className="lbl">Order in progress</span><span>{c?.order || "None"}</span></div>

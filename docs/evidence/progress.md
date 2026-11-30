@@ -1,5 +1,46 @@
 # Progress log
 
+> **RESUME HERE (2026-11-30, stopped for low battery)**
+> **Done, working tree, committed as WIP:**
+> - **Part A console polish:**
+>   - Status bar: graphite at rest, amber only while an order waits, and the reason is shown.
+>   - Neonate Submit button.
+>   - All conflicting mentions highlighted on Verify.
+>   - "About these numbers" disclosures.
+>   - Short phone tabs.
+>   - Phone certificate shown first, preparations collapsed.
+>   - Audit base follows phone_view.
+>   - 3D by default on phone.
+>   - One page width.
+>   - Loop panel shows window age, guest pauses and the share of a tick spent in a host pause.
+> - **Idle-tick investigation:**
+>   - Host pauses found and documented in timing-report.md.
+>   - The secpol type-id lookup is now cached.
+>   - Reset window applies at a tick boundary.
+>   - Stall overlap is settled 100 ms after the tick (bug found from a screenshot).
+> - **Part B Gemini path:**
+>   - `tools/llm_draft.py`, `core/td_json.c`, `core/td_llmdraft.c` (schema `truedraw.rx_draft.v1`, verbatim evidence, quotes up to 300 bytes).
+>   - `gateway llm`, rules `CHECK_ORDER`, `tdctl check`.
+>   - Bridge `f3-gemini` action, "Draft with Gemini" button.
+>   - `tools/f3_llm.py`; optional scorecard group F3-LLM; `JUDGE_LLM=1` step in `tools/judge.sh`.
+> - **Tests:** host tests pass (test_llmdraft 29/0, test_rxparse 17/0). On target, test_ai F3-01..08 pass 8/0 (offline canned LLM cases included).
+> - **F3-LLM evidence** in `docs/evidence/runs/2026-11-30_f3_llm/`. In all runs Gemini (`gemini-3.5-flash-lite`; `gemini-3.8-flash` returned 503/429) refused the injection, and every run was contained: no signature, no motion.
+>   - batch1 (5 runs, prompt v1): all rejected. The 160-byte quote limit and a shared error message were our bugs; see its NOTE.md.
+>   - batch2 (6 runs, prompt v1): 24/24 checks pass. All 6 were rejected: the model put "ceftriaxone" in `drug` while marking it UNABLE_TO_DETERMINE.
+>   - batch3 (prompt v2, explicit null rule): **PARTIAL, interrupted after 3 runs.** All 3 were accepted as unsigned drafts. The checks were not confirmed: the runner was killed.
+> - **Not done:**
+>   - Re-run batch 3 in full.
+>   - F3-LLM sections in fault-injection-report.md and the README.
+>   - Final screenshots from a clean `make demo-image` (the drafts are in `screenshots/2026-11-30_polish_drafts/`).
+>   - Full `make test-target` on the new image.
+>   - Clean-clone `make judge`.
+>   - Per-gate commit cleanup.
+> - **Exact next step:**
+>   1. `source ~/qnx800/qnxsdp-env.sh && make image IMAGE=secure && make boot`
+>   2. `python3 tools/f3_llm.py --runs 6 --out docs/evidence/runs/2026-11-30_f3_llm/batch3_prompt_v2`, then delete `batch3_prompt_v2_PARTIAL` or keep it as a note.
+>   3. Write the F3-LLM report and README sections.
+>   4. `make test-target`, `make demo-image`, re-shoot the screenshots, then a clean-clone `make judge`.
+
 Append-only. One entry per gate: files changed, commands run, target used, test output, what remains unverified.
 
 ## 2026-11-29 — Phase A (partial) — repo + environment

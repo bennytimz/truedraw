@@ -16,9 +16,12 @@
 typedef enum { TD_FS_UNABLE = 0, TD_FS_FOUND = 1, TD_FS_INFERRED = 2 } td_field_status_t;
 enum { TD_RXF_DRUG, TD_RXF_DOSE, TD_RXF_ROUTE, TD_RXF_DILUENT, TD_RXF_VOLUME, TD_RXF_PATIENT, TD_RXF_POPULATION, TD_RXF_N };
 
+#define TD_RX_MAXSPAN 6
 typedef struct {
     uint32_t status;          /* td_field_status_t */
-    int32_t  span_off, span_len;   /* evidence in the source text (-1 = none) */
+    int32_t  span_off, span_len;   /* evidence in the source text: the FIRST mention (-1 = none) */
+    int32_t  n_spans;              /* EVERY mention found, first included (so a conflict shows all its values) */
+    int32_t  spans[TD_RX_MAXSPAN][2];   /* {offset, length} */
     char     note[48];        /* why UNABLE / how INFERRED */
 } td_rx_field_t;
 

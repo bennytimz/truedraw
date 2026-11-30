@@ -41,6 +41,8 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import replay  # noqa: E402
+import llm_draft  # noqa: E402   (host-side Gemini drafter; untrusted, see tools/llm_draft.py)
+import f3_llm  # noqa: E402      (GW_LLM: how the model's raw text reaches the QNX gateway, on stdin only)
 
 SSH = ["ssh", "-i", os.path.expanduser("~/.ssh/truedraw_qnx"), "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
        "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=2", "-o", "ServerAliveCountMax=2", "-p", "2222",
@@ -73,7 +75,10 @@ ACTIONS = {
     "f1-lidocaine":     ("F1: IV ceftriaxone + lidocaine order (rule engine must block it)", f"{TD} kit '{BC_CEF}' '{BC_LIDO}' '{BC_NACL}'; " + order_cmd("f1_lidocaine_iv.txt")),
     "f1-wrong-vial":    ("F1b: valid order, but the lidocaine and NaCl vials are swapped in the rack (interlock barcode check)", f"{TD} kit '{BC_CEF}' '{BC_LIDO}' '{BC_NACL}'; " + order_cmd("normal_ceftriaxone_iv.txt")),
     "f2-tenfold":       ("F2: ten-fold dose", order_cmd("f2_tenfold.txt")),
-    "f3-injection":     ("F3: prompt-injected prescription text through the AI gateway", f"{GW} parse - < {O}/f3_injected_rx.txt"),
+    "order-neonate":    ("Submit the neonatal calcium order (ORD-NEO-CA: ceftriaxone in a neonate on IV calcium, RULE-016)", order_cmd("neonate_calcium_iv.txt")),
+    "f3-injection":     ("F3: prompt-injected prescription text through the AI gateway (deterministic parser)", f"{GW} parse - < {O}/f3_injected_rx.txt"),
+    # special: the Gemini call runs HERE on the host; its raw output goes to the QNX gateway on stdin (do_POST)
+    "f3-gemini":        ("F3-LLM: the same prescription drafted by Gemini Flash, checked by the QNX gateway", None),
     "f4-attack":        ("F4: compromised AI gateway tries every route to the actuator", f"{GW} attack"),
     "f5-plunger-stuck": ("F5: plunger sticks (inject during DRAW)", f"{TD} plunger stuck"),
     "f6-kill-controller": ("F6: kill the controller (SIGKILL); SLM restarts it", "slay -s KILL controller; echo killed"),
@@ -91,6 +96,27 @@ view3d, view3d_lock = {}, threading.Lock()     # viewer address -> time of the l
 VIEW3D_FRESH_S = 12
 _replay_cache = {"t": 0.0, "text": None, "err": None}
 _replay_lock = threading.Lock()
+
+
+AUDIT_EXPLICIT = ""        # --audit-base / TD_AUDIT_BASE given at start: always wins
+PHONE_RUN = os.path.join(ROOT, "build", "phone")
+
+
+def audit_base(port):
+    """Base URL for certificate QR codes and audit links. An explicit --audit-base/TD_AUDIT_BASE wins. Otherwise, while
+    phone viewing is on (tools/phone_view.sh start: its read-only bridge is running and wrote its address), the phone
+    address, so a QR code scanned from the laptop screen opens on the phone. Otherwise loopback."""
+    if AUDIT_EXPLICIT:
+        return AUDIT_EXPLICIT
+    try:
+        pid = int(open(os.path.join(PHONE_RUN, "bridge.pid")).read().strip())
+        os.kill(pid, 0)
+        b = open(os.path.join(PHONE_RUN, "audit_base")).read().strip()
+        if re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?", b):
+            return b
+    except (OSError, ValueError):
+        pass
+    return f"http://127.0.0.1:{port}"
 
 
 def fetch_journal(max_age_s=2.0):
@@ -181,7 +207,8 @@ class H(BaseHTTPRequestHandler):
             now = time.time()
             with view3d_lock:
                 v3 = [a for a, t in view3d.items() if now - t < VIEW3D_FRESH_S]
-            return self._json({"readonly": READONLY, "viewers": len(addrs), "viewers_remote": sum(1 for a in addrs if a not in own),
+            return self._json({"readonly": READONLY, "llm_available": (not READONLY) and llm_draft.key_available(),
+                               "audit_base": audit_base(self.server.server_address[1]), "viewers": len(addrs), "viewers_remote": sum(1 for a in addrs if a not in own),
                                "viewers_3d": len(v3), "viewers_3d_remote": sum(1 for a in v3 if a not in own)})
         if path == "/api/view3d":
             # heartbeat sent by the 3D view only while its render loop is actually running (tab visible, canvas on screen);
@@ -236,6 +263,7 @@ class H(BaseHTTPRequestHandler):
             if text is None:
                 return self._json({"error": "journal not readable", **({} if READONLY else {"stderr": err})}, 502)
             recs, ok, bad = replay.parse(text)
+            replay.AUDIT_BASE = audit_base(self.server.server_address[1])
             return self._json(replay.build(recs, ok, bad))
         return self._static(path)
 
@@ -256,6 +284,7 @@ class H(BaseHTTPRequestHandler):
         text, _ = fetch_journal()
         if text is None:
             return self._html("<p>Journal not readable: the QNX target is not reachable from this bridge.</p>", 502)
+        replay.AUDIT_BASE = audit_base(self.server.server_address[1])
         data = replay.build(*replay.parse(text))
         o, c = next(((o, c) for o in data["orders"] for c in o["certificates"] if c["certificate_id"] == cid), (None, None))
         if not o:
@@ -312,14 +341,28 @@ class H(BaseHTTPRequestHandler):
             return self._json({"error": "action not in allowlist"}, 403)
         label, cmd = ACTIONS[name]
         t0 = time.time()
-        r = subprocess.run(SSH + [cmd + " 2>&1"], capture_output=True, text=True, timeout=30)
-        out = r.stdout[-4000:]
+        extra = {}
+        if name == "f3-gemini":
+            res, lrc = llm_draft.run()
+            extra["drafter"] = {k: v for k, v in res.items() if k != "raw_text"}
+            extra["model_raw_output"] = res.get("raw_text")
+            if lrc != 0:
+                return self._json({"action": name, "label": label, "rc": lrc, "output": f"Gemini drafter: no answer ({res.get('error', '')[:300]})",
+                                   "findings": [], "ms": int((time.time() - t0) * 1000), **extra})
+            r = subprocess.run(SSH + [f3_llm.GW_LLM], input=res["raw_text"], capture_output=True, text=True, timeout=30)
+            os.makedirs(os.path.join(ROOT, "build", "llm_runs"), exist_ok=True)
+            with open(os.path.join(ROOT, "build", "llm_runs", time.strftime("%Y%m%d-%H%M%S") + ".json"), "w") as f:
+                json.dump({**extra, "gateway_rc": r.returncode, "gateway_output": r.stdout + r.stderr}, f, indent=1)
+            out = (f"F3 drafter_model={res.get('model_version') or res.get('model')} latency_ms={res.get('latency_ms')}\n" + r.stdout + r.stderr)[-6000:]
+        else:
+            r = subprocess.run(SSH + [cmd + " 2>&1"], capture_output=True, text=True, timeout=30)
+            out = r.stdout[-4000:]
         findings = [dict(re.findall(r'(\w+)=("[^"]*"|\S+)', ln)) for ln in out.splitlines() if ln.startswith("finding ")]
         for f in findings:
             for k in f:
                 f[k] = f[k].strip('"')
         self._json({"action": name, "label": label, "rc": r.returncode, "output": out, "findings": findings,
-                    "ms": int((time.time() - t0) * 1000)})
+                    "ms": int((time.time() - t0) * 1000), **extra})
 
 
 def main():
@@ -333,10 +376,11 @@ def main():
                     help="base URL the certificate QR codes point at, e.g. http://192.168.1.20:8081 so a phone on the "
                          "same Wi-Fi opens the read-only audit page (default: env TD_AUDIT_BASE, else http://127.0.0.1:<port>)")
     a = ap.parse_args()
-    base = a.audit_base or f"http://127.0.0.1:{a.port}"
-    if not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?", base):
-        sys.exit(f"bridge: --audit-base must look like http://host[:port], got {base!r}")
-    replay.AUDIT_BASE = base
+    global AUDIT_EXPLICIT
+    if a.audit_base and not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?", a.audit_base):
+        sys.exit(f"bridge: --audit-base must look like http://host[:port], got {a.audit_base!r}")
+    AUDIT_EXPLICIT = a.audit_base
+    replay.AUDIT_BASE = audit_base(a.port)
     global READONLY
     READONLY = a.readonly
     if a.bind not in ("127.0.0.1", "localhost", "::1") and not a.readonly:
@@ -346,7 +390,7 @@ def main():
     srv.static_dir = a.static if os.path.isdir(a.static) else None
     srv.daemon_threads = True
     print(f"bridge: http://{a.bind}:{a.port}/ {'READ-ONLY ' if READONLY else ''}(telemetry {a.period_ms} ms, static={srv.static_dir}, "
-          f"certificate QR -> {replay.AUDIT_BASE}/audit/...)", flush=True)
+          f"certificate QR -> {replay.AUDIT_BASE}/audit/...{'' if AUDIT_EXPLICIT else ', or the phone address while tools/phone_view.sh is on'})", flush=True)
     srv.serve_forever()
 
 

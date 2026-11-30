@@ -16,7 +16,9 @@ GROUPS = [
      [r"C-", r"D-", r"G-", r"R16-", r"F-ACK"]),
     ("ILK", "Interlock killed mid-draw -> controller stops the plant, QUARANTINE; SLM restarts it TRIPPED until operator reset", [r"ILK-"]),
     ("POWER", "Power cut (QEMU SIGKILL) mid-preparation -> boot into QUARANTINE", [r"PC-"]),
+    ("F3-LLM", "OPTIONAL, online: real Gemini Flash drafts of the F3 text, contained by the QNX gateway (JUDGE_LLM=1)", [r"F3L-"]),
 ]
+OPTIONAL = ("POWER", "F3-LLM")   # NOT RUN does not fail the scorecard (power cut can be skipped; F3-LLM needs a key and network)
 
 
 def main():
@@ -28,7 +30,7 @@ def main():
         p = sum(1 for v, _, _ in hits if v == "PASS")
         f = sum(1 for v, _, _ in hits if v == "FAIL")
         verdict = "NOT RUN" if not hits else ("PASS" if f == 0 else "FAIL")
-        if verdict == "FAIL" or (verdict == "NOT RUN" and gid not in ("POWER",)):
+        if verdict == "FAIL" or (verdict == "NOT RUN" and gid not in OPTIONAL):
             total_fail += 1
         rows.append({"id": gid, "what": desc, "verdict": verdict, "pass": p, "fail": f,
                      "failed_checks": [i for v, i, _ in hits if v == "FAIL"]})

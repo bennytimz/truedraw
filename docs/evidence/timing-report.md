@@ -159,6 +159,50 @@ Raw: `docs/evidence/runs/2026-11-30_hostload_redesign.txt`. The 2D Cell screen w
 - 6/6 orders released in every run, 0 interlock trips.
 - The recommendation is unchanged: record the console on the phone (measured at 0 overruns on 2026-11-29) or on a second machine.
 
+## Idle ticks: why can /dev/arm take ~30 ms, and interlock/rules IPC ~10–88 ms, when nothing is happening? (2026-11-30)
+
+Raw: `docs/evidence/runs/2026-11-30_idle_tick_investigation.txt`; kernel trace `docs/evidence/traces/2026-11-30_idle_slowtick.kev`,
+analysed with `tools/trace_slowtick.py`. Target: secure image, QEMU 8.2.2 KVM, 2 vCPU, 1 GB, laptop host (WSL2).
+
+**New instrument: a guest-stall probe.** The controller starts one SCHED_FIFO priority-60 thread per virtual CPU, pinned to that
+CPU with a runmask. Each one sleeps 1 ms in a loop. If a wake-up arrives more than 2 ms late, that CPU ran nothing for that long.
+No guest thread runs above priority 60, so a gap that size means **the host paused the virtual CPU**. The controller matches each
+slow tick, and each device or IPC call over 3 ms (`ev=slow_call ... guest_stall_ms=`), against these pauses. The Cell screen shows
+the number of pauses in the window, the longest one, and how much of the slowest tick fell inside a pause.
+
+Findings:
+1. **The tens-of-milliseconds spikes are host pauses.** Two examples: a 30.19 ms /dev/arm call contained 21.8 ms of detected pause,
+   and a 9.56 ms call contained 7.6 ms. The probe saw 17 to 229 pauses per 90–150 s idle window, the longest 14–41 ms. Their
+   number tracks laptop activity (a headless browser rendering the 3D view raises it sharply), not anything in the guest.
+2. **Part of the interlock/rules IPC cost was ours, and it is fixed.** Every Zone A server called `secpol_get_type_id()` on every
+   message to check the sender's type. Measured on target: mean 94–106 µs, max 1.0–1.4 ms per call. The id is now cached per type
+   name (`qnx/lib/td_server.c`). The worst idle-tick IPC time dropped from 10.4 ms to 0–0.3 ms in the following windows.
+3. **The remaining 2–8 ms /dev/arm calls, with no detected pause, are slow CPUs, not priority inversion.** A kernel trace of an
+   idle 9.5 ms iteration shows both CPUs busy almost all of it, with ordinary work: the controller, arm_resmgr, plant, rules and
+   kernel calls. No competing process was found. Each thread simply took 5–10× its usual time, all at once. That pattern fits the host
+   time-slicing the virtual CPUs in slices too short for a 1 ms probe to see. QNX message passing boosts a busy server to its client's
+   priority (QNX 8.0 System Architecture, "Priority inheritance and messages" and "Server boost"). So the controller cannot be held
+   up by a lower-priority client of the same resource manager.
+4. **Tested and not supported:** "the network stack (io-sock, priority 21) pre-empts Zone A because the console streams telemetry".
+   With the bridge stopped, the idle windows were not cleaner. One was the noisiest seen, with 126 pauses.
+5. Handlers are fast. `slow_handler` logging in the plant, interlock and rules (threshold 2 ms) and `slow_status` in /dev/arm found
+   no handler over 2 ms that was not inside a slow period of the whole guest.
+
+**Reset window, made clean.** The window used to reset from the console's server thread, partway through a tick. It now resets
+at the next tick boundary, inside the loop. That reset also clears the worst-tick breakdown and the window's pause counters, and
+writes the closed window to the controller log (`ev=loop_stats_reset ... worst_stall_us= guest_stalls= max_stall_us=`). For a
+clean recording: close other laptop applications, press Reset window, wait, then read the figures, which include the window age.
+
+**A bug in our own instrument (found from a screenshot, fixed).** At first, the pause overlap for the slowest tick was looked up
+when the console asked. The ring holds 64 pauses per CPU, so on a noisy host (1,619 pauses in 600 s) the pause behind a 32 ms tick
+had already been overwritten. The console then said "no host pause detected" for that tick, which was false. The overlap is now
+settled 100 ms after the tick, while the ring still holds it.
+
+**Limits.** The probe only sees pauses of 2 ms or more on one CPU; shorter time-slicing is invisible to it, and so is a pause that
+hits both CPUs exactly in step. The probe costs one wake-up per ms per CPU. In the traced slow iteration the probe threads used
+about 1–1.5 ms per CPU over 9.5 ms, because every thread was slowed. These are laptop observations in a nested virtual machine
+(Hyper-V, KVM, QNX), not properties of QNX on hardware.
+
 ## Limits
 
 - Few windows: 3 or 4 per mode. These are observations, not statistics; no percentiles are claimed.

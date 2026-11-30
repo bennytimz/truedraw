@@ -7,6 +7,8 @@
  *   SUBMIT_ORDER (signed order)  - operator tool only (tdctl)
  *   SUBMIT_DRAFT (unsigned draft) - AI gateway only; stored as AWAITING_PHARMACIST, never
  *                                  evaluated, queued or sent to the interlock
+ *   CHECK_ORDER (evaluate only)  - operator tool only (tdctl); verdict + findings, NEVER queued, interlock never
+ *                                  told (used to show what the rules say about a draft without anything moving)
  *   NEXT_ORDER                   - controller only
  */
 #include <errno.h>
@@ -85,6 +87,20 @@ static char *slurp(const char *path)
     return buf;
 }
 
+/* Diagnostics: log any request this single-threaded server took more than 2 ms to handle (receive to end of handling).
+ * A slow reply here delays every client queued behind it, including the controller's 20 ms loop. */
+static void slow_handler(const char *what, uint64_t t0)
+{
+    uint64_t d = td_now_ns() - t0;
+    if (d > 2000000ull) td_log("rules", "slow_handler", "msg=%s ms=%.2f", what, d / 1e6);
+}
+static void slow_handler_msg(uint16_t type, uint64_t t0)
+{
+    char t[16];
+    snprintf(t, sizeof(t), "0x%x", type);
+    slow_handler(t, t0);
+}
+
 int main(int argc, char **argv)
 {
     const char *libpath = TD_HOME "/etc/druglib.txt";
@@ -114,6 +130,8 @@ int main(int argc, char **argv)
         rcvid_t rcvid = td_server_receive(att->chid, &msg, sizeof(msg), &info, &pulse, &len, "rules");
         if (rcvid == -1) { perror("rules: MsgReceive"); break; }
         if (rcvid == 0) continue;
+        uint64_t now = td_now_ns();
+        uint16_t mtype = msg.hdr.type;
 
         switch (msg.hdr.type) {
         case TD_MSG_SUBMIT_ORDER: {
@@ -140,6 +158,19 @@ int main(int argc, char **argv)
             for (unsigned i = 0; i < rep.result.n_findings; i++)
                 td_log("rules", "finding", "order=%s rule=%s ref=%s msg=\"%s\"", o.order_id, rep.result.findings[i].rule_id,
                        rep.result.findings[i].ref, rep.result.findings[i].msg);
+            break;
+        }
+        case TD_MSG_CHECK_ORDER: {
+            if (!td_sender_is(&info, "tdctl")) { char who[160]; MsgError(rcvid, EPERM); td_log("rules", "identity_reject", "msg=check_order pid=%d sender=\"%s\" allowed=\"tdctl\"", info.pid, td_sender_desc(&info, who, sizeof(who))); break; }
+            td_order_t o = msg.submit.order;
+            o.order_id[TD_ID_LEN - 1] = o.patient_ref[TD_ID_LEN - 1] = o.product_id[TD_ID_LEN - 1] = 0;
+            o.diluent_id[TD_ID_LEN - 1] = o.approved_by[TD_ID_LEN - 1] = 0;
+            td_submit_order_rep_t rep;
+            td_reply_prep(&rep, sizeof(rep), &msg.hdr);
+            td_rules_eval(&LIB, &o, &rep.result);
+            MsgReply(rcvid, EOK, &rep, sizeof(rep));
+            td_log("rules", "checked", "order=%s order_hash=0x%016" PRIx64 " verdict=%s findings=%u queued=0 interlock_notified=0",
+                   o.order_id, rep.result.order_hash, rep.result.verdict == TD_VERDICT_PASS ? "PASS" : "FAIL", rep.result.n_findings);
             break;
         }
         case TD_MSG_SUBMIT_DRAFT: {
@@ -186,6 +217,7 @@ int main(int argc, char **argv)
         default:
             MsgError(rcvid, ENOSYS);
         }
+        slow_handler_msg(mtype, now);
     }
     return EXIT_FAILURE;
 }

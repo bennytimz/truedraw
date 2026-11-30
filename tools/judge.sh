@@ -7,6 +7,8 @@
 # (free non-commercial licences are available from QNX), and its environment script. We do not distribute a
 # built QNX image: the judge builds it from source with mkqnximage.
 #   QNX_ENV=~/qnx800/qnxsdp-env.sh make judge      (JUDGE_POWERCUT=0 to skip the ~4 min power-cut test)
+# OPTIONAL, online: JUDGE_LLM=1 with GEMINI_API_KEY in .env.local adds F3-LLM (real Gemini drafts of the F3 text, contained
+# by the QNX gateway). Without it the judge is fully offline; F3-LLM shows NOT RUN and does not affect the verdict.
 set -u
 cd "$(dirname "$0")/.."
 OUT=build/judge; mkdir -p $OUT
@@ -41,6 +43,12 @@ $SSH "sh $TD/td_start.sh restart" > /dev/null      # fresh cell after the interl
 if [ "${JUDGE_POWERCUT:-1}" = 1 ]; then
     say "5/6 power-cut test";     tests/host/power_cut.sh >> $OUT/target.txt 2>&1; grep "RESULT power_cut" $OUT/target.txt | tee -a $LOG
 else say "5/6 power-cut test skipped (JUDGE_POWERCUT=0)"; fi
+if [ "${JUDGE_LLM:-0}" = 1 ] && python3 -c "import sys; sys.path.insert(0,'tools'); import llm_draft; sys.exit(0 if llm_draft.key_available() else 1)"; then
+    say "optional F3-LLM (online, Gemini; JUDGE_LLM=1)"
+    python3 tools/f3_llm.py --runs "${JUDGE_LLM_RUNS:-3}" --out $OUT/f3_llm >> $OUT/target.txt 2>&1
+    grep "RESULT f3_llm" $OUT/target.txt | tail -n 1 | tee -a $LOG
+    $SSH "sh $TD/td_start.sh restart" > /dev/null
+else say "optional F3-LLM skipped (online; set JUDGE_LLM=1 with GEMINI_API_KEY in .env.local)"; fi
 say "6/6 replay + certificates"; python3 tools/replay.py --ssh --out $OUT/replay | tee -a $LOG
 python3 tools/scorecard.py $OUT/target.txt $OUT/scorecard.json | tee $OUT/scorecard.txt | tee -a $LOG
 rc=${PIPESTATUS[0]}

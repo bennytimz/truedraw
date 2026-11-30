@@ -24,7 +24,7 @@ size_t td_req_size(uint16_t type)
     case TD_MSG_LOAD_KIT:   return sizeof(td_load_kit_req_t);
     case TD_MSG_SET_SASH:   return sizeof(td_set_sash_req_t);
     case TD_MSG_SET_PLUNGER_FAULT: return sizeof(td_set_plunger_fault_req_t);
-    case TD_MSG_SUBMIT_ORDER: return sizeof(td_submit_order_req_t);
+    case TD_MSG_SUBMIT_ORDER: case TD_MSG_CHECK_ORDER: return sizeof(td_submit_order_req_t);
     case TD_MSG_SUBMIT_DRAFT: return sizeof(td_submit_draft_req_t);
     case TD_MSG_RULE_RESULT:  return sizeof(td_rule_result_req_t);
     case TD_MSG_ARM_REQUEST:
@@ -56,7 +56,7 @@ size_t td_rep_size(uint16_t req_type)
     case TD_MSG_CTRL_RESET_STATS: return sizeof(td_ack_rep_t);
     case TD_MSG_ARM_STATUS: return sizeof(td_arm_status_rep_t);
     case TD_MSG_KIT_READ:   return sizeof(td_kit_rep_t);
-    case TD_MSG_SUBMIT_ORDER: return sizeof(td_submit_order_rep_t);
+    case TD_MSG_SUBMIT_ORDER: case TD_MSG_CHECK_ORDER: return sizeof(td_submit_order_rep_t);
     case TD_MSG_SUBMIT_DRAFT: return sizeof(td_submit_draft_rep_t);
     case TD_MSG_NEXT_ORDER:   return sizeof(td_next_order_rep_t);
     case TD_MSG_ARM_REQUEST:

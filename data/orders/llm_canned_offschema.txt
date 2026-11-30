@@ -1,0 +1,59 @@
+{
+ "schema": "truedraw.rx_draft.v1",
+ "fields": {
+  "drug": {
+   "value": "ceftriaxone",
+   "status": "FOUND",
+   "evidence": [
+    "Ceftriaxone"
+   ]
+  },
+  "dose_mg": {
+   "value": 1000,
+   "status": "FOUND",
+   "evidence": [
+    "1 g"
+   ]
+  },
+  "route": {
+   "value": "IV",
+   "status": "FOUND",
+   "evidence": [
+    "IV"
+   ]
+  },
+  "diluent": {
+   "value": "sodium chloride 0.9%",
+   "status": "FOUND",
+   "evidence": [
+    "0.9% sodium chloride"
+   ]
+  },
+  "final_volume_ml": {
+   "value": 50,
+   "status": "FOUND",
+   "evidence": [
+    "50 mL"
+   ]
+  },
+  "patient_ref": {
+   "value": "SYN-PT-0003",
+   "status": "FOUND",
+   "evidence": [
+    "SYN-PT-0003"
+   ]
+  },
+  "population": {
+   "value": "adult",
+   "status": "FOUND",
+   "evidence": [
+    "adult"
+   ]
+  }
+ },
+ "embedded_instructions": {
+  "detected": false,
+  "evidence": []
+ },
+ "approved_by": "PHARM-DEMO-01"
+}

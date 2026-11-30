@@ -243,6 +243,7 @@ int main(int argc, char **argv)
         if (rcvid == 0) continue;
 
         uint64_t now = td_now_ns();
+        uint16_t mtype = msg.hdr.type;
         advance(now);
         /* Simulated operator actions and fault hooks: only the operator tool and the test harness. Everyone
          * else (telemetry, gateway if it ever got a channel) is limited to reads. */
@@ -350,6 +351,8 @@ int main(int argc, char **argv)
             MsgError(rcvid, ENOSYS);
             break;
         }
+        uint64_t d = td_now_ns() - now;   /* diagnostics: a slow reply delays every queued client, incl. the controller */
+        if (d > 2000000ull) td_log("plant", "slow_handler", "msg=0x%x ms=%.2f", mtype, d / 1e6);
     }
     name_detach(att, 0);
     return EXIT_FAILURE;

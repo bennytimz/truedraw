@@ -1,6 +1,7 @@
 /*
  * tdctl: operator / test tool for the TrueDraw cell (runs on the QNX target).
  *   tdctl submit <order.txt>            submit an order to the rule engine (prints verdict + findings)
+ *   tdctl check <order.txt>             EVALUATE ONLY: the rule engine's verdict + findings; never queued, never armed
  *   tdctl kit <drug_barcode> <diluent_barcode> [spare_barcode]   load a (simulated) kit; spare = stocked look-alike vial in the rack
  *   tdctl sash open|closed              simulated cabinet sash
  *   tdctl plunger stuck|free            simulated plunger fault
@@ -105,7 +106,8 @@ int main(int argc, char **argv)
     if (argc < 2) { fprintf(stderr, "usage: see source header\n"); return 2; }
     const char *cmd = argv[1];
 
-    if (!strcmp(cmd, "submit") && argc == 3) {
+    if ((!strcmp(cmd, "submit") || !strcmp(cmd, "check")) && argc == 3) {
+        int check = !strcmp(cmd, "check");
         char *text = slurp(argv[2]);
         if (!text) { perror(argv[2]); return 2; }
         td_submit_order_req_t req;
@@ -113,10 +115,10 @@ int main(int argc, char **argv)
         const char *err = NULL;
         if (td_order_parse(text, &req.order, &err)) { fprintf(stderr, "tdctl: order parse: %s\n", err ? err : "?"); return 2; }
         td_submit_order_rep_t rep;
-        td_hdr_init(&req.hdr, TD_MSG_SUBMIT_ORDER, sizeof(req), seq++);
+        td_hdr_init(&req.hdr, check ? TD_MSG_CHECK_ORDER : TD_MSG_SUBMIT_ORDER, sizeof(req), seq++);
         if (call(TD_RULES_NAME, &req, sizeof(req), &rep, sizeof(rep))) return 1;
-        printf("order=%s order_hash=0x%016" PRIx64 " verdict=%s findings=%u queued=%d\n", req.order.order_id, rep.result.order_hash,
-               rep.result.verdict == TD_VERDICT_PASS ? "PASS" : "FAIL", rep.result.n_findings, rep.status == EOK);
+        printf("order=%s order_hash=0x%016" PRIx64 " verdict=%s findings=%u queued=%d%s\n", req.order.order_id, rep.result.order_hash,
+               rep.result.verdict == TD_VERDICT_PASS ? "PASS" : "FAIL", rep.result.n_findings, !check && rep.status == EOK, check ? " mode=check_only" : "");
         for (unsigned i = 0; i < rep.result.n_findings && i < TD_MAX_FINDINGS; i++)
             printf("finding rule=%s ref=%s msg=\"%s\"\n", rep.result.findings[i].rule_id, rep.result.findings[i].ref, rep.result.findings[i].msg);
         return rep.result.verdict == TD_VERDICT_PASS ? 0 : 3;

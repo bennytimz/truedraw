@@ -300,6 +300,20 @@ static void supervise(void)
     }
 }
 
+/* Diagnostics: log any request this single-threaded server took more than 2 ms to handle (receive to end of handling).
+ * A slow reply here delays every client queued behind it, including the controller's 20 ms loop. */
+static void slow_handler(const char *what, uint64_t t0)
+{
+    uint64_t d = td_now_ns() - t0;
+    if (d > 2000000ull) td_log("interlock", "slow_handler", "msg=%s ms=%.2f", what, d / 1e6);
+}
+static void slow_handler_msg(uint16_t type, uint64_t t0)
+{
+    char t[16];
+    snprintf(t, sizeof(t), "0x%x", type);
+    slow_handler(t, t0);
+}
+
 int main(int argc, char **argv)
 {
     int c, tick_prio = 24;   /* safety monitor's periodic check: ABOVE the controller (FIFO 20) and far above Zone B (<= 10) */
@@ -354,9 +368,10 @@ int main(int argc, char **argv)
         size_t len;
         rcvid_t rcvid = td_server_receive(att->chid, &msg, sizeof(msg), &info, &pulse, &len, "interlock");
         if (rcvid == -1) { perror("interlock: MsgReceive"); break; }
-        if (rcvid == 0) { if (pulse.code == TD_PULSE_TICK) supervise(); continue; }
+        if (rcvid == 0) { uint64_t p0 = td_now_ns(); if (pulse.code == TD_PULSE_TICK) supervise(); slow_handler("tick", p0); continue; }
 
         uint64_t now = td_now_ns();
+        uint16_t mtype = msg.hdr.type;
         td_ilk_rep_t rep;
         td_reply_prep(&rep, sizeof(rep), &msg.hdr);
         char rs[160];
@@ -495,6 +510,7 @@ int main(int argc, char **argv)
             MsgError(rcvid, ENOSYS);
             break;
         }
+        slow_handler_msg(mtype, now);
     }
     return EXIT_FAILURE;
 }

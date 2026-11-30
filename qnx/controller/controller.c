@@ -159,17 +159,102 @@ static struct {
     /* current timing window (operator-resettable); the since-start counters above are never reset */
     uint64_t w_start_ns, w_ticks, w_overruns, w_max_late_ns, w_max_exec_ns, w_hist[8];
     uint64_t worst_log_ns, worst_lock_ns, worst_ipc_ns, worst_scale_ns, worst_arm_ns; uint32_t worst_state, n_resets;
+    uint64_t worst_t0_ns, worst_t1_ns;   /* [wake-up deadline, end] of the slowest tick: matched against guest stalls */
+    uint64_t worst_stall_ns;             /* host pause inside the slowest tick, SETTLED 100 ms after that tick, while the
+                                          * 64-entry stall ring still holds it (later lookups could miss it: 2026-11-30) */
+    int      worst_stall_pending;
+    int      reset_req;                  /* operator asked for a new window: applied by the loop at its next tick */
+    char     reset_operator[TD_ID_LEN];
     char     last_event[96];
 } C = { .arm_fd = -1, .scale_fd = -1, .rules = -1, .ilk = -1, .period_ns = 20 * MS, .prio = 20 };
 
 /* time the loop thread spends blocked in device calls (loop diagnostics: where did a slow tick go?) */
 static uint64_t dev_arm_ns, dev_scale_ns;
+static void slow_call(const char *what, uint64_t t0);
 static int timed_devctl(uint64_t *acc, int fd, int dcmd, void *data, size_t n, int *info)
 {
     uint64_t t0 = td_now_ns();
     int r = devctl(fd, dcmd, data, n, info);
     *acc += td_now_ns() - t0;
+    slow_call(acc == &dev_arm_ns ? "/dev/arm" : "/dev/scale", t0);
     return r;
+}
+
+
+/* ---------------- guest-stall probe ----------------
+ * One thread per CPU, pinned with a runmask, SCHED_FIFO 60: above every TrueDraw thread (controller loop 20, interlock
+ * check 24). It sleeps 1 ms at a time. If it wakes more than STALL_MIN_NS later than asked, that CPU ran nothing at all
+ * for that long: no guest thread of any priority could have pre-empted a priority-60 thread, so the virtual CPU itself
+ * was not running (the host, i.e. QEMU/KVM under WSL2/Hyper-V, paused it). Each stall is kept as an interval; a slow
+ * tick's time is then split into "guest was paused" and real time spent in IPC or device calls.
+ * Cost: about 1000 wake-ups per second per CPU, a few microseconds each. */
+#include <sys/neutrino.h>
+#include <sys/syspage.h>
+#define STALL_PERIOD_NS (1 * MS)
+#define STALL_MIN_NS    (2 * MS)
+#define STALL_RING      64
+#define STALL_MAXCPU    4
+static struct { uint64_t s, e; } stall_ring[STALL_MAXCPU][STALL_RING];
+static uint32_t stall_n[STALL_MAXCPU];
+static int      stall_ncpu;
+static uint64_t stall_count, stall_max_ns;            /* since start */
+static uint64_t stall_w_count, stall_w_max_ns;        /* current window */
+static void *stall_probe(void *arg)
+{
+    int cpu = (int)(intptr_t)arg;
+    ThreadCtl(_NTO_TCTL_RUNMASK, (void *)(uintptr_t)(1u << cpu));
+    uint64_t prev = td_now_ns();
+    for (;;) {
+        struct timespec ts = { 0, STALL_PERIOD_NS };
+        clock_nanosleep(CLOCK_MONOTONIC, 0, &ts, NULL);
+        uint64_t now = td_now_ns(), gap = now - prev;
+        if (gap > STALL_PERIOD_NS + STALL_MIN_NS) {
+            uint32_t i = __atomic_load_n(&stall_n[cpu], __ATOMIC_RELAXED) % STALL_RING;
+            uint64_t d = gap - STALL_PERIOD_NS;
+            stall_ring[cpu][i].s = prev + STALL_PERIOD_NS; stall_ring[cpu][i].e = now;
+            __atomic_store_n(&stall_n[cpu], stall_n[cpu] + 1, __ATOMIC_RELEASE);
+            __atomic_add_fetch(&stall_count, 1, __ATOMIC_RELAXED);
+            __atomic_add_fetch(&stall_w_count, 1, __ATOMIC_RELAXED);
+            if (d > stall_max_ns) stall_max_ns = d;
+            if (d > stall_w_max_ns) stall_w_max_ns = d;
+        }
+        prev = now;
+    }
+    return NULL;
+}
+static void stall_start(void)
+{
+    stall_ncpu = _syspage_ptr->num_cpu < STALL_MAXCPU ? _syspage_ptr->num_cpu : STALL_MAXCPU;
+    pthread_attr_t a;
+    struct sched_param sp = { .sched_priority = 60 };
+    pthread_attr_init(&a);
+    pthread_attr_setinheritsched(&a, PTHREAD_EXPLICIT_SCHED);
+    pthread_attr_setschedpolicy(&a, SCHED_FIFO);
+    pthread_attr_setschedparam(&a, &sp);
+    for (int c = 0; c < stall_ncpu; c++) { pthread_t t; pthread_create(&t, &a, stall_probe, (void *)(intptr_t)c); }
+}
+static uint64_t stall_overlap(uint64_t t0, uint64_t t1);
+/* Host pause inside the window's slowest tick: the settled value, or (within 100 ms of that tick) a fresh lookup. Call with mtx held. */
+static uint64_t worst_stall_now(void)
+{
+    return !C.worst_t1_ns ? 0 : C.worst_stall_pending ? stall_overlap(C.worst_t0_ns, C.worst_t1_ns) : C.worst_stall_ns;
+}
+/* Longest time within [t0, t1] during which some CPU of the guest was not running (max over CPUs). */
+static uint64_t stall_overlap(uint64_t t0, uint64_t t1)
+{
+    uint64_t best = 0;
+    for (int c = 0; c < stall_ncpu; c++) {
+        uint32_t n = __atomic_load_n(&stall_n[c], __ATOMIC_ACQUIRE), k = n < STALL_RING ? n : STALL_RING;
+        uint64_t sum = 0;
+        for (uint32_t j = 0; j < k; j++) {
+            uint64_t s = stall_ring[c][(n - 1 - j) % STALL_RING].s, e = stall_ring[c][(n - 1 - j) % STALL_RING].e;
+            if (e <= t0) continue;
+            uint64_t lo = s > t0 ? s : t0, hi = e < t1 ? e : t1;
+            if (hi > lo) sum += hi - lo;
+        }
+        if (sum > best) best = sum;
+    }
+    return best;
 }
 
 static void event(const char *ev, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
@@ -201,6 +286,18 @@ static void go(uint32_t to, const char *reason)
     snprintf(C.last_event, sizeof(C.last_event), "%s->%s %s", td_state_str(from), td_state_str(to), reason);
 }
 
+/* Diagnostics: one log line for any single call from the loop that blocks for more than 3 ms, with how much of it a
+ * guest stall covered (0 = the guest was running, so the time went to the server or to other guest threads). */
+#define SLOW_CALL_NS (3 * MS)
+static uint64_t stall_overlap(uint64_t t0, uint64_t t1);
+static void slow_call(const char *what, uint64_t t0)
+{
+    uint64_t t1 = td_now_ns();
+    if (t1 - t0 > SLOW_CALL_NS)
+        td_log("controller", "slow_call", "to=%s ms=%.2f guest_stall_ms=%.2f state=%s", what, (t1 - t0) / 1e6,
+               stall_overlap(t0, t1) / 1e6, td_state_str(SM.state));
+}
+
 static int conn(int *coid, const char *name)
 {
     if (*coid == -1) *coid = name_open(name, 0);
@@ -214,7 +311,11 @@ static int send_ilk(uint16_t type, const void *body, size_t blen, td_ilk_rep_t *
     memset(buf, 0, sizeof(buf));
     td_hdr_init((td_hdr_t *)buf, type, (uint32_t)req_size, ++C.seq);
     if (blen) memcpy(buf + sizeof(td_hdr_t), body, blen);
+    uint64_t t0 = td_now_ns();
     int r = td_send(C.ilk, buf, req_size, rep, sizeof(*rep), 15 * MS);
+    int e = errno;
+    slow_call(type == TD_MSG_HEARTBEAT ? "interlock:heartbeat" : "interlock", t0);
+    errno = e;
     if (r == -1 && (errno == ESRCH || errno == EBADF)) { name_close(C.ilk); C.ilk = -1; }
     return r;
 }
@@ -421,7 +522,10 @@ static void tick(uint64_t now)
             td_simple_req_t req;
             static td_next_order_rep_t rep;
             td_hdr_init(&req.hdr, TD_MSG_NEXT_ORDER, sizeof(req), ++C.seq);
-            if (td_send(C.rules, &req, sizeof(req), &rep, sizeof(rep), 15 * MS) == 0 && rep.has_order) {
+            uint64_t t0 = td_now_ns();
+            int rr = td_send(C.rules, &req, sizeof(req), &rep, sizeof(rep), 15 * MS);
+            slow_call("rules:next_order", t0);
+            if (rr == 0 && rep.has_order) {
                 C.have_order = 1;
                 C.order = rep.order;
                 C.res = rep.result;
@@ -671,6 +775,10 @@ static void *server(void *arg)
             rep.worst_exec_state = C.worst_state; rep.n_stat_resets = C.n_resets;
             rep.order_final_volume_ul = C.have_order ? C.order.final_volume_ul : 0; rep.order_dose_mg = C.have_order ? C.order.dose_mg : 0;
             rep.worst_exec_ipc_ns = C.worst_ipc_ns; rep.worst_exec_scale_ns = C.worst_scale_ns; rep.worst_exec_arm_ns = C.worst_arm_ns;
+            /* settled 100 ms after the tick (every probe has recorded its stalls by then, and the ring still holds them) */
+            rep.worst_exec_stall_ns = worst_stall_now();
+            rep.win_stalls = stall_w_count; rep.win_stall_max_ns = stall_w_max_ns;
+            rep.stalls = stall_count; rep.stall_max_ns = stall_max_ns; rep.now_ns = td_now_ns();
             pthread_mutex_lock(&JQ.m);
             rep.journal_records = J.n_records; rep.journal_queue_max = JQ.max_depth; rep.journal_errors = JQ.errors;
             pthread_mutex_unlock(&JQ.m);
@@ -699,17 +807,10 @@ static void *server(void *arg)
             msg.ack.operator_id[TD_ID_LEN - 1] = 0;
             if (!msg.ack.operator_id[0]) rep.status = EINVAL;
             else {
-                uint64_t ticks = C.w_ticks, ovr = C.w_overruns, ml = C.w_max_late_ns, me = C.w_max_exec_ns, wl = C.worst_log_ns, wk = C.worst_lock_ns;
-                uint32_t ws = C.worst_state;
-                C.w_start_ns = td_now_ns(); C.w_ticks = C.w_overruns = C.w_max_late_ns = C.w_max_exec_ns = 0;
-                memset(C.w_hist, 0, sizeof(C.w_hist));
-                C.worst_log_ns = C.worst_lock_ns = C.worst_ipc_ns = C.worst_scale_ns = C.worst_arm_ns = 0; C.worst_state = 0; C.n_resets++;
-                pthread_mutex_unlock(&mtx);
-                MsgReply(rcvid, EOK, &rep, sizeof(rep));
-                td_log("controller", "loop_stats_reset", "operator=\"%s\" closed_window_ticks=%" PRIu64 " overruns=%" PRIu64
-                       " max_late_us=%" PRIu64 " max_exec_us=%" PRIu64 " worst_log_us=%" PRIu64 " worst_lock_us=%" PRIu64 " worst_state=%s",
-                       msg.ack.operator_id, ticks, ovr, ml / 1000, me / 1000, wl / 1000, wk / 1000, td_state_str(ws));
-                continue;
+                /* Applied by the loop thread at the start of its next tick (<= one period away), so the new window
+                 * begins on a tick boundary and never contains a partial tick or this request's own handling. */
+                C.reset_req = 1;
+                snprintf(C.reset_operator, sizeof(C.reset_operator), "%s", msg.ack.operator_id);
             }
             MsgReply(rcvid, EOK, &rep, sizeof(rep));
         } else {
@@ -756,6 +857,8 @@ int main(int argc, char **argv)
         int jr = pthread_create(&jw, &ja, journal_writer, NULL);
         td_log("controller", "journal_writer", "created=%d policy=SCHED_OTHER priority=10", jr);
     }
+    stall_start();
+    td_log("controller", "stall_probe", "cpus=%d priority=60 period_ms=1 min_stall_ms=2", stall_ncpu);
     td_log("controller", "start", "period_ms=%" PRIu64 " policy=SCHED_FIFO priority=%d setsched=%d", C.period_ns / MS, C.prio, pr);
 
     struct timespec next;
@@ -778,12 +881,32 @@ int main(int argc, char **argv)
         int b = 0;
         while (b < 7 && late >= edges[b]) b++;
         C.late_hist[b]++; C.w_hist[b]++;
+        if (C.reset_req) {
+            uint64_t ticks = C.w_ticks, ovr = C.w_overruns, ml = C.w_max_late_ns, me = C.w_max_exec_ns, wl = C.worst_log_ns, wk = C.worst_lock_ns;
+            uint64_t wi = C.worst_ipc_ns, wa = C.worst_arm_ns, wsc = C.worst_scale_ns, wst = worst_stall_now();
+            uint64_t sc = stall_w_count, sm = stall_w_max_ns;
+            uint32_t ws = C.worst_state;
+            C.reset_req = 0;
+            C.w_start_ns = now; C.w_ticks = C.w_overruns = C.w_max_late_ns = C.w_max_exec_ns = 0;
+            memset(C.w_hist, 0, sizeof(C.w_hist));
+            C.worst_log_ns = C.worst_lock_ns = C.worst_ipc_ns = C.worst_scale_ns = C.worst_arm_ns = 0; C.worst_state = 0; C.n_resets++;
+            C.worst_t0_ns = C.worst_t1_ns = C.worst_stall_ns = 0; C.worst_stall_pending = 0;
+            stall_w_count = 0; stall_w_max_ns = 0;
+            td_log("controller", "loop_stats_reset", "operator=\"%s\" closed_window_ticks=%" PRIu64 " overruns=%" PRIu64
+                   " max_late_us=%" PRIu64 " max_exec_us=%" PRIu64 " worst_log_us=%" PRIu64 " worst_lock_us=%" PRIu64
+                   " worst_ipc_us=%" PRIu64 " worst_arm_us=%" PRIu64 " worst_scale_us=%" PRIu64 " worst_stall_us=%" PRIu64
+                   " guest_stalls=%" PRIu64 " max_stall_us=%" PRIu64 " worst_state=%s",
+                   C.reset_operator, ticks, ovr, ml / 1000, me / 1000, wl / 1000, wk / 1000, wi / 1000, wa / 1000, wsc / 1000, wst / 1000,
+                   sc, sm / 1000, td_state_str(ws));
+        }
         uint32_t st0 = SM.state;
         tick(now);
         uint64_t end = td_now_ns(), exec = end - now;
         if (exec > C.max_exec_ns) C.max_exec_ns = exec;
         if (exec > C.w_max_exec_ns) { C.w_max_exec_ns = exec; C.worst_log_ns = td_log_ns - log0; C.worst_lock_ns = lock_ns; C.worst_state = st0;
-                                      C.worst_ipc_ns = td_ipc_ns - ipc0; C.worst_scale_ns = dev_scale_ns - sc0; C.worst_arm_ns = dev_arm_ns - arm0; }
+                                      C.worst_ipc_ns = td_ipc_ns - ipc0; C.worst_scale_ns = dev_scale_ns - sc0; C.worst_arm_ns = dev_arm_ns - arm0;
+                                      C.worst_t0_ns = now; C.worst_t1_ns = end; C.worst_stall_pending = 1; }
+        if (C.worst_stall_pending && end > C.worst_t1_ns + 100 * MS) { C.worst_stall_ns = stall_overlap(C.worst_t0_ns, C.worst_t1_ns); C.worst_stall_pending = 0; }
         if (end > deadline + C.period_ns) { C.overruns++; C.w_overruns++; }  /* tick finished after the next deadline */
         pthread_mutex_unlock(&mtx);
     }

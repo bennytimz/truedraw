@@ -38,8 +38,9 @@ start)
     [ -f "$ROOT/console/dist/index.html" ] || { echo "console not built: cd console && npm run build" >&2; exit 1; }
     if [ -f "$RUN/bridge.pid" ] && kill -0 "$(cat "$RUN/bridge.pid")" 2>/dev/null; then kill "$(cat "$RUN/bridge.pid")"; sleep 1; fi
     # certificate QR codes served by THIS bridge open the audit page on the phone (same Wi-Fi), not on the laptop
-    python3 "$ROOT/tools/bridge.py" --readonly --bind "$W" --port "$PORT" --audit-base "${TD_AUDIT_BASE:-http://$L:$PORT}" > "$RUN/bridge.log" 2>&1 &
-    echo $! > "$RUN/bridge.pid"; sleep 2
+    AB="${TD_AUDIT_BASE:-http://$L:$PORT}"
+    python3 "$ROOT/tools/bridge.py" --readonly --bind "$W" --port "$PORT" --audit-base "$AB" > "$RUN/bridge.log" 2>&1 &
+    echo $! > "$RUN/bridge.pid"; echo "$AB" > "$RUN/audit_base"; sleep 2
     kill -0 "$(cat "$RUN/bridge.pid")" 2>/dev/null || { echo "bridge failed:"; cat "$RUN/bridge.log"; exit 1; }
     if [ "$(fwd_now)" = "$L -> $W:$PORT" ]; then echo "Windows forward already in place"
     else echo "Windows step (UAC prompt on your screen)..."; elevate -ListenAddress "$L" -ConnectAddress "$W" -Port "$PORT"; fi
@@ -47,12 +48,12 @@ start)
     echo "Phone URL (same Wi-Fi):  http://$L:$PORT/"
     echo "Read-only: telemetry and replay only. Stop with: tools/phone_view.sh stop"
     echo "Certificate QR codes on this view open: http://$L:$PORT/audit/..."
-    echo "For the operator console on the laptop with phone-openable QR codes:"
-    echo "  python3 tools/bridge.py --audit-base http://$L:$PORT"
+    echo "The operator console on the laptop (tools/bridge.py, no --audit-base) now also prints phone-openable QR codes"
+    echo "($AB) for as long as phone viewing is on."
     ;;
 stop)
     L="$(lan_ip)"
-    [ -f "$RUN/bridge.pid" ] && kill "$(cat "$RUN/bridge.pid")" 2>/dev/null; rm -f "$RUN/bridge.pid"
+    [ -f "$RUN/bridge.pid" ] && kill "$(cat "$RUN/bridge.pid")" 2>/dev/null; rm -f "$RUN/bridge.pid" "$RUN/audit_base"
     [ -n "$L" ] && elevate -ListenAddress "$L" -Port "$PORT" -Remove
     ;;
 status)

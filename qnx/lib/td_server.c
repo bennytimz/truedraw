@@ -172,13 +172,33 @@ td_id_mode_t td_identity_mode(void) { return g_id_mode == TD_ID_SECPOL ? TD_ID_S
 static const char *const TD_TYPES[] = { "plant", "scale_resmgr", "arm_resmgr", "interlock", "rules", "controller",
                                         "gateway", "tdctl", "td_test" };
 
+/* name -> type id, looked up once per name and cached: secpol_get_type_id() costs about 0.1 ms per call (up to 1.4 ms
+ * measured on the QEMU target), and it ran on EVERY message a server received. A loaded policy's ids do not change
+ * while the process runs. Only valid lookups are cached, so a type missing at first use is looked up again later. */
+static struct { char name[48]; uint32_t id; } type_cache[16];
+static int n_type_cache;
+static pthread_mutex_t type_cache_mtx = PTHREAD_MUTEX_INITIALIZER;
 static uint32_t type_id_of(const char *base, size_t l)
 {
     char tn[48];
     if (l + 3 > sizeof(tn)) return SECPOL_INVALID_TYPE;
     memcpy(tn, base, l);
     memcpy(tn + l, "_t", 3);
-    return secpol_get_type_id(NULL, tn);
+    uint32_t id = SECPOL_INVALID_TYPE;
+    pthread_mutex_lock(&type_cache_mtx);
+    for (int i = 0; i < n_type_cache; i++) if (!strcmp(type_cache[i].name, tn)) { id = type_cache[i].id; break; }
+    pthread_mutex_unlock(&type_cache_mtx);
+    if (id != SECPOL_INVALID_TYPE) return id;
+    id = secpol_get_type_id(NULL, tn);
+    if (id != SECPOL_INVALID_TYPE) {
+        pthread_mutex_lock(&type_cache_mtx);
+        if (n_type_cache < (int)(sizeof(type_cache) / sizeof(type_cache[0]))) {
+            snprintf(type_cache[n_type_cache].name, sizeof(type_cache[0].name), "%s", tn);
+            type_cache[n_type_cache++].id = id;
+        }
+        pthread_mutex_unlock(&type_cache_mtx);
+    }
+    return id;
 }
 
 static int name_in_list(const char *base, size_t bl, const char *names)

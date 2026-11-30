@@ -98,11 +98,14 @@ export default function Twin({ t, stale }: { t: Telemetry; stale: boolean }) {
         <span><i>Plunger force</i><Val v={arm ? arm.force_mn / 1000 : undefined} unit="N" digits={2} stale={stale} w={5} /></span>
       </div>
       {stale && <div className="twin-stale">No fresh telemetry: the picture is frozen</div>}
-      <p className="twin-foot">
-        Numbers are raw telemetry. Joint angles, plunger and scale are simulated values from the QNX plant; nothing is computed here.
-        To look smooth, the geometry runs about 0.2 s behind the numbers and moves between two consecutive real samples; it never extrapolates.
-        The light bar under the HEPA housing shows the interlock: green armed, amber inhibited, red tripped, grey unknown. Faults flash the affected part. Fluid colours are illustrative.{fps ? ` Rendering ${fps} fps (cap ${FPS_CAP}).` : ""}
-      </p>
+      <div className="twin-foot">
+        <p>Raw QNX telemetry; the picture runs about 0.2 s behind the numbers and never extrapolates.{fps ? ` ${fps} fps.` : ""}</p>
+        <details className="about">
+          <summary>About these numbers</summary>
+          <p>Joint angles, plunger and scale are simulated values from the QNX plant; nothing is computed here. To look smooth, the geometry moves between two consecutive real samples, about 0.2 s behind the numbers; it never extrapolates.</p>
+          <p>The light bar under the HEPA housing shows the interlock: green armed, amber inhibited, red tripped, grey unknown. Faults flash the affected part. Fluid colours are illustrative.{fps ? ` Rendering ${fps} fps (cap ${FPS_CAP}).` : ""}</p>
+        </details>
+      </div>
     </div>
   );
 }

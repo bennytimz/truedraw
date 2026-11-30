@@ -84,7 +84,11 @@ static void snapshot(int fd)
                (uint64_t)c.worst_exec_ipc_ns, (uint64_t)c.worst_exec_scale_ns, (uint64_t)c.worst_exec_arm_ns,
                td_state_str(c.worst_exec_state), c.n_stat_resets);
         for (int i = 0; i < 8; i++) printf("%s%" PRIu64, i ? "," : "", (uint64_t)c.win_late_hist[i]);
-        printf("]},\"final_volume_ul\":%d,\"dose_mg\":%d}", c.order_final_volume_ul, c.order_dose_mg);
+        printf("],\"worst_stall_ns\":%" PRIu64 ",\"stalls\":%" PRIu64 ",\"stall_max_ns\":%" PRIu64 ",\"age_ns\":%" PRIu64 "}",
+               (uint64_t)c.worst_exec_stall_ns, (uint64_t)c.win_stalls, (uint64_t)c.win_stall_max_ns,
+               (uint64_t)(c.now_ns > c.win_start_ns ? c.now_ns - c.win_start_ns : 0));
+        printf(",\"stalls\":%" PRIu64 ",\"stall_max_ns\":%" PRIu64 ",\"final_volume_ul\":%d,\"dose_mg\":%d}",
+               (uint64_t)c.stalls, (uint64_t)c.stall_max_ns, c.order_final_volume_ul, c.order_dose_mg);
     }
     td_ilk_rep_t k;
     e = q(&coid_ilk, TD_ILK_NAME, TD_MSG_ILK_STATUS, &k, sizeof(k));

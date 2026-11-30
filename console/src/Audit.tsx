@@ -46,7 +46,8 @@ export function Audit() {
             <p className="small muted">{r.journal.verifier}. The journal is {r.journal.note}.</p>
           </>}
         </Section>
-        <Section title="Preparations">
+        <details className="preps-d" open={!matchMedia("(max-width: 700px)").matches}>
+          <summary><span className="preps-h">Preparations</span> <span className="small muted">{list.length} in the journal{it ? `, showing ${it.order.order_id}` : ""}</span></summary>
           <ul className="preps">
             {list.map((x) => (
               <li key={x.key}><button className={`prep ${x === it ? "on" : ""}`} aria-current={x === it ? "true" : undefined} onClick={() => setSel(x.key)}>
@@ -57,7 +58,7 @@ export function Audit() {
             ))}
             {r && list.length === 0 && <li className="muted">No orders in the journal yet.</li>}
           </ul>
-        </Section>
+        </details>
       </aside>
       <div className="audit-main">
         {it?.cert ? <Certificate c={it.cert} /> : it && <p className="paper empty-cert">Order {it.order.order_id} has no certificate: it never completed a weighed preparation ({outcomeWords(it.outcome).toLowerCase()}). Its journal records are below.</p>}

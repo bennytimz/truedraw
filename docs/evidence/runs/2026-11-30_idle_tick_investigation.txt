@@ -1,0 +1,44 @@
+# Idle-tick investigation, 2026-11-30 (QNX 8.0.0, QEMU 8.2.2 KVM, 2 vCPU, secure image built from 4b7a45a + this change, laptop host)
+# Question: why can /dev/arm take ~32 ms and interlock/rules IPC ~88 ms in an IDLE controller tick?
+
+## 1. First idle window (90 s, stall probe at 2 ms period / 4 ms threshold, secpol lookup NOT cached)
+window: ticks=4510 overruns=0 max_exec=10.99 ms; worst tick: ipc=10.39 ms arm=0.48 ms log=0 lock=0.09; worst_stall=0.00 ms; guest stalls=17 (max 14.3 ms)
+
+## 2. secpol_get_type_id() cost on target (called by td_sender_is on EVERY message a Zone A server received)
+secpol_get_type_id id=34 n=2000 mean_us=93.6 max_us=981.7   (default priority)
+secpol_get_type_id id=34 n=2000 mean_us=106.2 max_us=1363.8 (priority 15)
+-> now cached per name in qnx/lib/td_server.c
+
+## 3. Idle windows after the cache + slow-call diagnostics (bridge streaming telemetry at 100 ms)
+120 s: ticks=6009 overruns=0 max_exec=6.15 ms; worst tick ipc=0.00 arm=5.58 ms; stalls=18 (max 8.24 ms)
+150 s: ticks=7509 overruns=0 max_exec=6.79 ms; worst tick ipc=0.31 arm=4.17 ms; stalls=29 (max 17.96 ms)
+  slow_call to=/dev/arm ms=9.56 guest_stall_ms=7.61   <- mostly a host pause
+  arm slow_status plant_ms 2.06..3.96 ; plant handler itself never > 2 ms
+
+## 4. Same, bridge STOPPED (tests 'network stack at prio 21 pre-empts Zone A'): NOT supported
+150 s: ticks=7516 overruns=4 max_exec=30.32 ms; worst tick arm=30.19 ms of which guest_stall=21.81 ms; stalls=126 (max 40.59 ms)
+  19 slow /dev/arm calls, max 30.19 ms, 47.9 ms of their time inside detected guest stalls; host was noisier in this run
+
+## 5. Probe tightened to 1 ms period / 2 ms threshold, 150 s idle, bridge stopped
+ticks=7514 overruns=0 max_exec=8.29 ms; worst tick arm=8.04 ms, worst_stall=0.00; stalls=229 (max 38.65 ms)
+  7 slow /dev/arm calls (max 8.04 ms), 7.54 ms of their time inside detected guest stalls
+
+## 6. Kernel trace of the idle cell (tracelogger -s 10, traces/2026-11-30_idle_slowtick.kev), tools/trace_slowtick.py
+trace: 2026-11-30_idle_slowtick.kev  process: controller (pid 684060) tid 1  cycles/s: 2496956223
+timer expiries: 500  complete iterations: 500  trace span: 9,980,007 µs
+period between expiries: min 15,629 µs  median 20,002 µs  max 24,365 µs
+ready -> running (scheduling latency): min 1 µs  median 112 µs  max 396 µs
+iteration (running -> nanosleep, incl. blocking IPC): min 37 µs  median 203 µs  max 9,476 µs
+messages sent per iteration (by receiver): arm_resmgr 1.0, interlock 0.2, rules 0.2
+iteration 9.48 ms at trace t=206.3139 s
+  CPU 00: busy 8.25 ms, not running a thread 1.23 ms: procnto-smp-instr/t5 1.65, procnto-smp-instr/t1 1.62, controller/t5 1.06, arm_resmgr/t1 1.01, io-sock/t15 0.81, rules/t1 0.68, controller/t1 0.65, controller/t3 0.36, plant/t1 0.35, io-sock/t20 0.06
+  CPU 01: busy 8.46 ms, not running a thread 1.01 ms: controller/t6 1.53, procnto-smp-instr/t2 1.49, arm_resmgr/t1 1.04, rules/t1 0.81, procnto-smp-instr/t6 0.80, plant/t1 0.75, devb-eide/t15 0.58, controller/t5 0.40, interlock/t2 0.35, controller/t1 0.32, controller/t3 0.25, arm_resmgr/t2 0.16
+iteration 1.66 ms at trace t=208.2335 s
+  CPU 00: busy 1.58 ms, not running a thread 0.07 ms: procnto-smp-instr/t1 1.51, controller/t5 0.05
+  CPU 01: busy 1.59 ms, not running a thread 0.07 ms: arm_resmgr/t1 0.42, rules/t1 0.37, plant/t1 0.28, controller/t1 0.26, controller/t6 0.20, procnto-smp-instr/t6 0.05
+iteration 1.54 ms at trace t=209.3136 s
+  CPU 00: busy 1.47 ms, not running a thread 0.07 ms: procnto-smp-instr/t1 0.59, rules/t1 0.40, arm_resmgr/t1 0.21, controller/t5 0.17, procnto-smp-instr/t5 0.08
+  CPU 01: busy 1.41 ms, not running a thread 0.13 ms: procnto-smp-instr/t2 0.52, controller/t1 0.33, controller/t6 0.20, arm_resmgr/t1 0.17, plant/t1 0.14, procnto-smp-instr/t6 0.05
+iteration 1.36 ms at trace t=207.7735 s
+  CPU 00: busy 1.19 ms, not running a thread 0.16 ms: procnto-smp-instr/t1 0.63, rules/t1 0.30, procnto-smp-instr/t5 0.15, controller/t5 0.06
+  CPU 01: busy 1.30 ms, not running a thread 0.06 ms: interlock/t1 0.40, procnto-smp-instr/t2 0.34, plant/t1 0.20, controller/t1 0.14, arm_resmgr/t1 0.13, procnto-smp-instr/t6 0.10

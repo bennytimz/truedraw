@@ -57,6 +57,8 @@ typedef enum {
     TD_MSG_NEXT_ORDER   = TD_MSG_BASE + 0x21, /* controller -> rules: pop next evaluated order */
     TD_MSG_SUBMIT_DRAFT = TD_MSG_BASE + 0x22, /* AI gateway only -> rules: UNSIGNED draft; stored for
                                                  pharmacist review, never evaluated or queued   */
+    TD_MSG_CHECK_ORDER  = TD_MSG_BASE + 0x23, /* operator tool (tdctl) only -> rules: EVALUATE ONLY. Same request/
+                                                 reply as SUBMIT_ORDER; never queued, interlock never notified */
     /* interlock */
     TD_MSG_RULE_RESULT  = TD_MSG_BASE + 0x30, /* rules -> interlock (only the rules process)  */
     TD_MSG_ARM_REQUEST  = TD_MSG_BASE + 0x31, /* controller -> interlock                     */
@@ -227,6 +229,10 @@ typedef struct {
     /* ... and blocked in IPC: interlock/rules messages (td_send), /dev/scale reads, /dev/arm calls */
     uint64_t worst_exec_ipc_ns, worst_exec_scale_ns, worst_exec_arm_ns;
     int32_t  order_final_volume_ul, order_dose_mg;   /* of the order the controller holds (0 = none) */
+    /* guest-stall probe (controller, one SCHED_FIFO 60 thread per CPU): a CPU that ran nothing for >= 2 ms was paused
+     * by the host. worst_exec_stall_ns = how much of the slowest tick (deadline..end) fell inside such a pause. */
+    uint64_t worst_exec_stall_ns, win_stalls, win_stall_max_ns, stalls, stall_max_ns;
+    uint64_t now_ns;                                 /* controller clock when this status was built (window age) */
 } td_ctrl_status_rep_t;
 typedef struct { td_hdr_t hdr; char operator_id[TD_ID_LEN]; } td_ctrl_ack_req_t;
 

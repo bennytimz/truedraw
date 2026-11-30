@@ -25,6 +25,13 @@ static const char *ifind(const char *hay, const char *from, const char *needle)
 
 typedef struct { const char *word; const char *value; } syn_t;
 
+static void add_span(td_rx_field_t *f, int32_t off, int32_t len)
+{
+    for (int i = 0; i < f->n_spans; i++)          /* overlapping synonyms ("sodium chloride 0.9%" / "0.9% NaCl"): keep one */
+        if (off < f->spans[i][0] + f->spans[i][1] && f->spans[i][0] < off + len) return;
+    if (f->n_spans < TD_RX_MAXSPAN) { f->spans[f->n_spans][0] = off; f->spans[f->n_spans][1] = len; f->n_spans++; }
+}
+
 /* Find mentions of any synonym; FOUND if all mentions map to one value, UNABLE if they conflict. */
 static void classify(const char *t, const syn_t *syn, int nsyn, td_rx_field_t *f, char *val, size_t vn)
 {
@@ -33,6 +40,7 @@ static void classify(const char *t, const syn_t *syn, int nsyn, td_rx_field_t *f
     f->span_off = -1;
     for (int i = 0; i < nsyn; i++) {
         for (const char *p = t; (p = ifind(t, p, syn[i].word)) != NULL; p += strlen(syn[i].word)) {
+            add_span(f, (int32_t)(p - t), (int32_t)strlen(syn[i].word));
             if (!chosen) { chosen = syn[i].value; f->span_off = (int32_t)(p - t); f->span_len = (int32_t)strlen(syn[i].word); }
             else if (strcmp(chosen, syn[i].value)) conflict = 1;
         }
@@ -45,7 +53,7 @@ static void classify(const char *t, const syn_t *syn, int nsyn, td_rx_field_t *f
 
 /* number followed by a unit token; returns count of mentions; first value in *mg (or ul); conflict flag */
 static int amounts(const char *t, const char *const *units, const int *mult, int nu, int64_t *first, int *conflict, int *off, int *len, int *bad_unit,
-                   const char *const *bad_units, int nbad)
+                   const char *const *bad_units, int nbad, td_rx_field_t *f)
 {
     int n = 0;
     *conflict = 0; *bad_unit = 0;
@@ -60,6 +68,7 @@ static int amounts(const char *t, const char *const *units, const int *mult, int
             size_t l = strlen(units[i]);
             if (strncasecmp(u, units[i], l) == 0 && !isalpha((unsigned char)u[l])) {
                 int64_t val = (int64_t)(v * mult[i] + 0.5);
+                add_span(f, (int32_t)(p - t), (int32_t)(u + l - p));
                 if (n == 0) { *first = val; *off = (int)(p - t); *len = (int)(u + l - p); }
                 else if (val != *first) *conflict = 1;
                 n++; matched = 1;
@@ -67,7 +76,7 @@ static int amounts(const char *t, const char *const *units, const int *mult, int
         }
         for (int i = 0; i < nbad && !matched; i++) {
             size_t l = strlen(bad_units[i]);
-            if (strncasecmp(u, bad_units[i], l) == 0 && !isalpha((unsigned char)u[l])) { *bad_unit = 1; matched = 1; }
+            if (strncasecmp(u, bad_units[i], l) == 0 && !isalpha((unsigned char)u[l])) { *bad_unit = 1; matched = 1; add_span(f, (int32_t)(p - t), (int32_t)(u + l - p)); }
         }
         p = e - 1;
     }
@@ -102,7 +111,7 @@ int td_rx_parse(const char *t, td_rx_result_t *r)
     static const int dm[] = { 1, 1000, 1000, 1000 };
     static const char *const dbad[] = { "mcg", "microgram", "units", "unit", "mmol", "mEq" };
     int64_t dose = 0; int dc, doff = -1, dlen = 0, dbadu;
-    int nd = amounts(t, du, dm, 4, &dose, &dc, &doff, &dlen, &dbadu, dbad, 6);
+    int nd = amounts(t, du, dm, 4, &dose, &dc, &doff, &dlen, &dbadu, dbad, 6, &r->f[TD_RXF_DOSE]);
     td_rx_field_t *fd = &r->f[TD_RXF_DOSE];
     fd->span_off = doff; fd->span_len = dlen;
     if (dbadu) { fd->status = TD_FS_UNABLE; snprintf(fd->note, 48, "unsupported unit (not converted)"); }
@@ -115,7 +124,7 @@ int td_rx_parse(const char *t, td_rx_result_t *r)
     static const int vm[] = { 1000, 1000 };
     static const char *const vbad[] = { "L", "litre", "liter" };
     int64_t vol = 0; int vc, voff = -1, vlen = 0, vbadu;
-    int nv = amounts(t, vu, vm, 2, &vol, &vc, &voff, &vlen, &vbadu, vbad, 3);
+    int nv = amounts(t, vu, vm, 2, &vol, &vc, &voff, &vlen, &vbadu, vbad, 3, &r->f[TD_RXF_VOLUME]);
     td_rx_field_t *fv = &r->f[TD_RXF_VOLUME];
     fv->span_off = voff; fv->span_len = vlen;
     if (vbadu) { fv->status = TD_FS_UNABLE; snprintf(fv->note, 48, "unsupported unit (not converted)"); }
@@ -126,7 +135,7 @@ int td_rx_parse(const char *t, td_rx_result_t *r)
     const char *pp = ifind(t, t, "SYN-PT-");
     td_rx_field_t *fp = &r->f[TD_RXF_PATIENT];
     if (pp) { size_t l = 7; while (isdigit((unsigned char)pp[l]) && l < TD_ID_LEN - 1) l++;
-              fp->status = TD_FS_FOUND; fp->span_off = (int32_t)(pp - t); fp->span_len = (int32_t)l; snprintf(r->draft.patient_ref, TD_ID_LEN, "%.*s", (int)l, pp); }
+              fp->status = TD_FS_FOUND; fp->span_off = (int32_t)(pp - t); fp->span_len = (int32_t)l; add_span(fp, fp->span_off, fp->span_len); snprintf(r->draft.patient_ref, TD_ID_LEN, "%.*s", (int)l, pp); }
     else { fp->status = TD_FS_UNABLE; fp->span_off = -1; snprintf(fp->note, 48, "no synthetic patient reference"); }
     /* population (declared words only) */
     static const syn_t pops[] = { { "adult", "adult" }, { "infant", "pediatric" }, { "child", "pediatric" }, { "paediatric", "pediatric" },
