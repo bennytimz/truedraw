@@ -447,3 +447,5 @@ Append-only. One entry per gate: files changed, commands run, target used, test 
   81e5e9b (the certificate shows software 81e5e9b, not dirty).
 - **Full target suite on 81e5e9b:** C 18, D 27, E 50, F 11, AI 14, ILK 10, all pass
   (`runs/2026-11-30_full_suite_redesign_81e5e9b.txt`).
+- **Final gate (2026-11-30):** clean-clone `make judge` of 1ff13a7. OVERALL PASS, 145 checks (F1–F9, CORE, ILK, POWER all
+  pass); all 9 host test programs pass (`runs/2026-11-30_judge_clean_clone_1ff13a7.txt`).
