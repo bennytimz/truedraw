@@ -18,3 +18,11 @@ Phone session: queue, verify-gemini, cell-phone-top (3D by default on phone), fa
 Loop figures in the cell shots: the headless browser rendering on the same laptop is host load. The 10 s window in
 cell-desktop shows 11 overruns and 655 host pauses of the guest; these are not baseline timing (see timing-report.md).
 Each Gemini shot is one live call; the model's answer varies between calls (see fault-injection-report.md, F3-LLM).
+
+Reproduce with tools/shoot.mjs (Node >= 22, no npm packages; key list in the script's header). With the target booted
+(make boot) and the bridge running (python3 tools/bridge.py), for example:
+  FULL=1 node tools/shoot.mjs '{"hash":"#order-queue","w":1440,"h":900,"wait":1000,"out":"queue-desktop.png"}' \
+    '{"hash":"#fault-lab","click":["Run",0],"wait":5000,"out":"faults-desktop.png"}'
+Steps share one browser session. Before starting a new order, reset the cell ('{"api":["prep-cell"]}'): the controller
+refuses a new order while a released syringe is still on the scale. A held order needs "ack" first. The Gemini shot
+needs GEMINI_API_KEY in .env.local. Run only one VM at a time: a second VM cannot bind port 2222.
