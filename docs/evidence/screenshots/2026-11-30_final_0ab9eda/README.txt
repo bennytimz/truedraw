@@ -26,3 +26,7 @@ Reproduce with tools/shoot.mjs (Node >= 22, no npm packages; key list in the scr
 Steps share one browser session. Before starting a new order, reset the cell ('{"api":["prep-cell"]}'): the controller
 refuses a new order while a released syringe is still on the scale. A held order needs "ack" first. The Gemini shot
 needs GEMINI_API_KEY in .env.local. Run only one VM at a time: a second VM cannot bind port 2222.
+
+Note (2026-12-01): these shots predate the rules-compliance pass. The console no longer names third-party products: the
+Verify button now reads "Draft with language model", the drafter line reads "Language model on the host (untrusted)",
+and the footer says "in a virtual machine". Re-shoot before using these screens in the submission.

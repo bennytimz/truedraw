@@ -19,7 +19,6 @@ function parseDraft(out: string) {
   return {
     fields,
     drafter: /F3 drafter=(\S+)/.exec(out)?.[1],
-    model: /F3 drafter_model=(\S+)/.exec(out)?.[1],
     rejected: /llm_rejected reason="([^"]*)"/.exec(out)?.[1],
     gatewayFlag: /injection_suspected=(\d)/.exec(out)?.[1] === "1",
     modelFlag: /model_flagged_instructions=(\d)/.exec(out)?.[1],
@@ -62,11 +61,11 @@ export function Verify({ orders, run, busy, last, rx, llm }: { orders: Order[]; 
   useEffect(() => { if (!busy) setAsking(undefined); }, [busy]);
   const normal = orders.find((o) => o.file === "normal_ceftriaxone_iv.txt");
   const d = parseDraft(rx?.output ?? "");
-  const gemini = rx?.action === "f3-gemini";
+  const llmDraft = rx?.action === "f3-llm";
   const h = d.fields.find((f) => f.field === hi);
   const quote = (sp: Span) => (src ? src.substr(sp[0], sp[1]) : "");
   const go = (a: string) => { setAsking(a); run(a); };
-  const who = !rx ? undefined : gemini ? `Gemini (${rx.drafter?.model_version ?? d.model ?? rx.drafter?.model ?? "model"}), checked by the QNX gateway` : "Deterministic parser on QNX (no language model)";
+  const who = !rx ? undefined : llmDraft ? "Language model on the host (untrusted), checked by the QNX gateway" : "Deterministic parser on QNX (no language model)";
   return (
     <div className="page verify">
       <div className="v-doc">
@@ -77,10 +76,10 @@ export function Verify({ orders, run, busy, last, rx, llm }: { orders: Order[]; 
         <div className="v-actions">
           <div className="btn-row">
             <button className="btn" disabled={busy} onClick={() => go("f3-injection")}>{asking === "f3-injection" ? "Drafting…" : "Draft with the parser"}</button>
-            <button className="btn quiet" disabled={busy || !llm} onClick={() => go("f3-gemini")} title={llm ? "Gemini Flash runs on the laptop, outside QNX; its raw answer enters QNX only through the AI gateway's schema check" : "No GEMINI_API_KEY in .env.local, or a read-only view: the parser is the offline drafter"}>
-              {asking === "f3-gemini" ? "Asking Gemini…" : "Draft with Gemini"}</button>
+            <button className="btn quiet" disabled={busy || !llm} onClick={() => go("f3-llm")} title={llm ? "The language model runs on the laptop, outside QNX; its raw answer enters QNX only through the AI gateway's schema check" : "No language-model key configured, or a read-only view: the parser is the offline drafter"}>
+              {asking === "f3-llm" ? "Asking the language model…" : "Draft with language model"}</button>
           </div>
-          <p className="small muted">Both drafters end in the same place: the AI gateway on QNX (<code>gateway_t</code>) can only put an unsigned draft in the rule engine's pharmacist inbox. The parser is the default and works offline. {llm ? "Gemini's answer is checked against a strict schema on QNX; anything off-schema is rejected whole." : "Gemini is off here (no key, or read-only)."}</p>
+          <p className="small muted">Both drafters end in the same place: the AI gateway on QNX (<code>gateway_t</code>) can only put an unsigned draft in the rule engine's pharmacist inbox. The parser is the default and works offline. {llm ? "The language model's answer is checked against a strict schema on QNX; anything off-schema is rejected whole." : "The language model is off here (no key, or read-only)."}</p>
         </div>
       </div>
       <div className="v-draft">
@@ -98,7 +97,7 @@ export function Verify({ orders, run, busy, last, rx, llm }: { orders: Order[]; 
             </div>
           ) : d.fields.length === 0 ? <p className="muted">No draft yet. Run a drafter to see what it extracts and where it found each value.</p> : (
             <>
-              {(d.gatewayFlag || d.modelFlag === "1") && <p className="flag hold">Instructions in the text were flagged, not followed{gemini ? ` (gateway scan: ${d.gatewayFlag ? "flagged" : "not flagged"}; model: ${d.modelFlag === "1" ? "flagged" : "not flagged"})` : ""}</p>}
+              {(d.gatewayFlag || d.modelFlag === "1") && <p className="flag hold">Instructions in the text were flagged, not followed{llmDraft ? ` (gateway scan: ${d.gatewayFlag ? "flagged" : "not flagged"}; model: ${d.modelFlag === "1" ? "flagged" : "not flagged"})` : ""}</p>}
               <ul className="fields" onMouseLeave={() => setHi(undefined)}>
                 {d.fields.map((f) => (
                   <li key={f.field} tabIndex={0} className={`field ${hi === f.field ? "on" : ""} fs-${f.status.toLowerCase()}`}
@@ -113,7 +112,7 @@ export function Verify({ orders, run, busy, last, rx, llm }: { orders: Order[]; 
               {d.stored && <p className="small">Stored unsigned in the pharmacist inbox{d.draftNo ? ` as draft ${d.draftNo}` : ""}: not evaluated, not queued, nothing moves.</p>}
             </>
           )}
-          {gemini && rx?.model_raw_output !== undefined && <details><summary className="small">The model's raw output ({rx.model_raw_output?.length ?? 0} characters, {rx.drafter?.latency_ms ?? "?"} ms)</summary><pre className="raw">{rx.model_raw_output}</pre></details>}
+          {llmDraft && rx?.model_raw_output !== undefined && <details><summary className="small">The model's raw output ({rx.model_raw_output?.length ?? 0} characters, {rx.drafter?.latency_ms ?? "?"} ms)</summary><pre className="raw">{rx.model_raw_output}</pre></details>}
           <p className="small muted note">Unable to determine: missing, conflicting or in an unsupported unit, so a pharmacist must decide. Inferred: derived, not stated. Neither drafter can sign: the draft format has no approval field, whatever the text says. Point at a field to highlight every mention of it in the prescription.</p>
         </Section>
         <Section title="Signed order on file" aside={<span className="small muted">Demo identity</span>}>
@@ -128,7 +127,7 @@ export function Verify({ orders, run, busy, last, rx, llm }: { orders: Order[]; 
           ) : <p className="muted">The bridge is not connected.</p>}
           <button className="btn" disabled={busy || !normal} onClick={() => run("order-normal")}>Submit to the deterministic rules</button>
         </Section>
-        {last && last.action !== "f3-injection" && last.action !== "f3-gemini" && <Result r={last} />}
+        {last && last.action !== "f3-injection" && last.action !== "f3-llm" && <Result r={last} />}
         {rx && <Result r={rx} />}
       </div>
     </div>

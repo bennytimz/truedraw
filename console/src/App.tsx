@@ -43,7 +43,7 @@ export default function App() {
     try { const r = await runAction(a); setHistory((h) => [...h.slice(-40), r]); } finally { setBusy(false); }
   };
   const last = history[history.length - 1];
-  const rx = history.filter((h) => h.action === "f3-injection" || h.action === "f3-gemini").slice(-1)[0];   // the latest draft, either drafter
+  const rx = history.filter((h) => h.action === "f3-injection" || h.action === "f3-llm").slice(-1)[0];   // the latest draft, either drafter
   return (
     <div className="app">
       <StatusBar t={t} stale={stale} />
@@ -62,7 +62,7 @@ export default function App() {
         {screen === "Fault lab" && <FaultLab t={t} stale={stale} run={run} busy={busy} history={history} />}
         {screen === "Certificate" && <Audit />}
       </main>
-      <footer className="foot"><p className="disclaimer">{DISCLAIMER}</p><p>The robot, scale and vials are simulated. Control and safety software run on QNX 8.0 in QEMU.</p></footer>
+      <footer className="foot"><p className="disclaimer">{DISCLAIMER}</p><p>The robot, scale and vials are simulated. Control and safety software run on QNX 8.0 in a virtual machine.</p></footer>
     </div>
   );
 }

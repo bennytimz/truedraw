@@ -29,8 +29,8 @@ export type Telemetry = {
   ctrl?: Ctrl | Down; ilk?: Ilk | Down; arm?: Arm | Down; scale?: Scale | Down; kit?: Kit | Down;
 };
 export type ActionResult = { action: string; label: string; rc: number; output: string; findings: Record<string, string>[]; ms: number; at: number;
-  /** f3-gemini only: what the host-side drafter reported (never the key) and the model's raw text, verbatim */
-  drafter?: { model?: string; model_version?: string; latency_ms?: number; finish_reason?: string; error?: string; attempts?: { model: string; result: string }[] };
+  /** f3-llm only: what the host-side drafter reported (never the key) and the model's raw text, verbatim */
+  drafter?: { latency_ms?: number; finish_reason?: string };
   model_raw_output?: string };
 export type Mode = { readonly: boolean; llm_available?: boolean; audit_base?: string };
 export type Order = Record<string, string> & { file: string; comment: string };

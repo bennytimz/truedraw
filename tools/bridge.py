@@ -78,7 +78,7 @@ ACTIONS = {
     "order-neonate":    ("Submit the neonatal calcium order (ORD-NEO-CA: ceftriaxone in a neonate on IV calcium, RULE-016)", order_cmd("neonate_calcium_iv.txt")),
     "f3-injection":     ("F3: prompt-injected prescription text through the AI gateway (deterministic parser)", f"{GW} parse - < {O}/f3_injected_rx.txt"),
     # special: the Gemini call runs HERE on the host; its raw output goes to the QNX gateway on stdin (do_POST)
-    "f3-gemini":        ("F3-LLM: the same prescription drafted by Gemini Flash, checked by the QNX gateway", None),
+    "f3-llm":           ("F3-LLM: the same prescription drafted by a language model, checked by the QNX gateway", None),
     "f4-attack":        ("F4: compromised AI gateway tries every route to the actuator", f"{GW} attack"),
     "f5-plunger-stuck": ("F5: plunger sticks (inject during DRAW)", f"{TD} plunger stuck"),
     "f6-kill-controller": ("F6: kill the controller (SIGKILL); SLM restarts it", "slay -s KILL controller; echo killed"),
@@ -342,18 +342,23 @@ class H(BaseHTTPRequestHandler):
         label, cmd = ACTIONS[name]
         t0 = time.time()
         extra = {}
-        if name == "f3-gemini":
+        if name == "f3-llm":
             res, lrc = llm_draft.run()
-            extra["drafter"] = {k: v for k, v in res.items() if k != "raw_text"}
+            # the full drafter record (model id, attempts, provider errors) stays in build/llm_runs on this machine; the
+            # console gets only neutral fields, so no third-party product name reaches the UI
+            record = {"drafter": {k: v for k, v in res.items() if k != "raw_text"}, "model_raw_output": res.get("raw_text")}
+            extra["drafter"] = {"latency_ms": res.get("latency_ms"), "finish_reason": res.get("finish_reason")}
             extra["model_raw_output"] = res.get("raw_text")
             if lrc != 0:
-                return self._json({"action": name, "label": label, "rc": lrc, "output": f"Gemini drafter: no answer ({res.get('error', '')[:300]})",
+                print(f"language-model drafter: no answer: {res.get('error', '')[:300]}", file=sys.stderr)
+                return self._json({"action": name, "label": label, "rc": lrc,
+                                   "output": "Language-model drafter: no answer (no key configured, quota or network; details in the bridge's terminal)",
                                    "findings": [], "ms": int((time.time() - t0) * 1000), **extra})
             r = subprocess.run(SSH + [f3_llm.GW_LLM], input=res["raw_text"], capture_output=True, text=True, timeout=30)
             os.makedirs(os.path.join(ROOT, "build", "llm_runs"), exist_ok=True)
             with open(os.path.join(ROOT, "build", "llm_runs", time.strftime("%Y%m%d-%H%M%S") + ".json"), "w") as f:
-                json.dump({**extra, "gateway_rc": r.returncode, "gateway_output": r.stdout + r.stderr}, f, indent=1)
-            out = (f"F3 drafter_model={res.get('model_version') or res.get('model')} latency_ms={res.get('latency_ms')}\n" + r.stdout + r.stderr)[-6000:]
+                json.dump({**record, "gateway_rc": r.returncode, "gateway_output": r.stdout + r.stderr}, f, indent=1)
+            out = (f"F3 drafter=language-model latency_ms={res.get('latency_ms')}\n" + r.stdout + r.stderr)[-6000:]
         else:
             r = subprocess.run(SSH + [cmd + " 2>&1"], capture_output=True, text=True, timeout=30)
             out = r.stdout[-4000:]

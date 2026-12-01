@@ -24,11 +24,31 @@ Results go to `build/judge/`. It takes about 15 minutes with KVM.
 
 The judge is fully offline. To add the optional F3-LLM step, which sends the synthetic F3 prescription to Gemini, put `GEMINI_API_KEY=…` in `.env.local` (gitignored; see `.env.example`) and run `JUDGE_LLM=1 make judge`. Without a key, F3-LLM shows NOT RUN and does not affect the verdict.
 
-**What you need:**
-- Ubuntu x86_64;
-- `qemu-system-x86` (KVM recommended);
-- python3;
-- QNX SDP 8.0 installed under **your own** QNX licence (free non-commercial licences are available from QNX).
+### Platform: exactly what this was built and tested on
+
+| | |
+|---|---|
+| **QNX** | QNX Software Development Platform **8.0.0** (SDP 8.0, no 8.0.x patchsets installed). The target reports `QNX truedraw 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64`. |
+| **Target** | **x86_64** QNX image built with `mkqnximage --type=qemu --arch=x86_64 --secpol=secure`, run in **QEMU 8.2.2 with KVM** (`-enable-kvm -cpu host`), 2 vCPU, 1 GB RAM. Without `/dev/kvm`, `qnx/image/run-qemu.sh` falls back to TCG (`-cpu Haswell-noTSX,-avx2`): slower, and not used for the timing figures. |
+| **Toolchain** | **`qcc -Vgcc_ntox86_64`**, which drives **GCC 12.2.0** (`ntox86_64-gcc (QNX8.0.0-…) 12.2.0`). Flags: `-std=gnu11 -Wall -Wextra -Werror -O2`, linked with `-lsecpol` (`Makefile`). |
+| **Host** | Ubuntu 24.04.3 LTS x86_64 (on WSL2, nested KVM), host gcc for the unit tests (ASan + UBSan), python3 (standard library only); Node 18 or 20+ only for the optional console (22+ for `tools/shoot.mjs`). |
+
+### Step by step, with a free QNX licence
+
+1. **Licence and SDP:** create a myQNX account at qnx.com, obtain a free non-commercial QNX licence, install the QNX Software Center, and use it to activate the licence and install **QNX SDP 8.0** into `~/qnx800`, the default location. For another location, pass `QNX_ENV=/path/to/qnxsdp-env.sh`.
+2. **Host packages** (Ubuntu terminal):
+   ```bash
+   sudo apt install build-essential qemu-system-x86 python3 openssh-client git
+   ls -l /dev/kvm            # KVM recommended; your user needs read/write access (usually the kvm group)
+   ```
+3. **Clone and judge** (Ubuntu terminal; about 15 minutes with KVM):
+   ```bash
+   git clone <this repository> truedraw && cd truedraw
+   QNX_ENV=~/qnx800/qnxsdp-env.sh make judge
+   ```
+   The judge creates a local ssh key for the VM (`~/.ssh/truedraw_qnx`, used only for `127.0.0.1:2222`). Port 2222 must be free: stop any other QNX VM first. The verdict is `OVERALL: PASS` or `FAIL` at the end, with the details in `build/judge/`.
+4. **Look around on QNX yourself** (optional): `make boot`, then `make qnx-proof` prints `uname -a` and the running TrueDraw processes from the target. Use `ssh -i ~/.ssh/truedraw_qnx -p 2222 root@127.0.0.1` for a shell.
+5. **Console** (optional): `cd console && npm install && npm run build && python3 ../tools/bridge.py`, then open http://127.0.0.1:8080/.
 
 **We do not publish a built QNX image.** It would contain QNX runtime components, and redistributing them is a licence question we have not cleared, so judges build the image from source.
 
@@ -80,6 +100,21 @@ These are real defects, found by the tests in this repository and fixed. Each fi
 
 - **The controller kept acting on a dead interlock's last answer.** If the heartbeat went unanswered, the controller kept its last known interlock state (ARMED). A plunger already moving in the plant would have run on until the next permit-checked command. Now the first unanswered heartbeat with the interlock gone (or two timeouts in a row) means an immediate STOP and SAFE_STOP. Test ILK-00..05 covers it; it was not run against the old build.
 
+## Evidence of QNX use
+
+Where each QNX facility is used, so it can be checked in the source and on the target. All of it is exercised by `make judge` on the enforcing image.
+
+| QNX facility | Files and functions | How to see it work |
+|---|---|---|
+| **Message passing** (`MsgSend`/`MsgReceive`/`MsgReply`/`MsgError`, `name_attach`/`name_open`, pulses) | Versioned contract `shared/ipc/td_ipc.h` (+ `docs/architecture/ipc-contracts.md`); client `td_send()` in `qnx/lib/td_qnx.c` (`MsgSend` with a `TimerTimeout` budget); server `td_server_receive()` in `qnx/lib/td_server.c`; replies in `qnx/rules/rules.c`, `qnx/interlock/interlock.c`, `qnx/plant/plant.c`, `qnx/controller/controller.c` | C-01..18 (contract, sizes, timeouts), D-05..09 (forged and replayed messages refused) |
+| **Resource managers** | `/dev/arm`: `qnx/drivers/arm/arm_resmgr.c` (`io_devctl()`; every MOVE/PLUNGER asks the interlock with `TD_MSG_PERMIT_CHECK` before reaching the plant). `/dev/scale`: `qnx/drivers/scale/scale_resmgr.c`. Both use `iofunc_func_init()` + `secpol_resmgr_attach()` | C-*, D-*, F1-*; `make qnx-proof` lists `arm_resmgr` and `scale_resmgr` |
+| **Security policy** (secpol) | Policy source `qnx/image/secpol/truedraw.pol` (types, `channel_connect`, `allow_attach`; compiled with `secpolcompile` in `qnx/image/build-image.sh`); kernel-attested sender identity `td_sender_is()` in `qnx/lib/td_server.c` (`_msg_info.type_id` against `secpol_type_id()`); services launched with `on -T <type>` in `qnx/tools/td_start.sh`; the attack in `qnx/gateway/gateway.c` (`attack`) | F4-00..10: EPERM from the kernel for the gateway on `/dev/arm` and every Zone A channel (`runs/2026-11-29_phase_e_f4_secure.txt`, with open-image and no-policy contrasts) |
+| **SLM** (System Launch and Monitor) | `slm_component()` in `qnx/tools/td_start.sh` writes the SLM configuration; SLM runs as `td_supervisor_t`, whose policy lets it give its children only the types `interlock_t` and `controller_t` (`settypeid`) | F6-00..08 (controller killed, restarted, quarantined), ILK-00..09 (interlock killed, restarted TRIPPED) |
+| **Power-Safe journal** | `/data` is the image's qnx6 (Power-Safe) partition; `td_journal_append()` in `core/td_journal.c` (hash chain); `journal_writer()` in `qnx/controller/controller.c` does `write()` + `fsync()` off the control loop; recovery `ev=recover` in `tick()` | PC-* (15/15: QEMU SIGKILLed mid-preparation, boots into QUARANTINE), F6-07; independent re-verification by `tools/replay.py` |
+| **SCHED_FIFO control loop** | `main()` in `qnx/controller/controller.c`: `pthread_setschedparam(SCHED_FIFO, 20)`, 20 ms period with `clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME)`, overrun and lateness histogram per window; interlock tick at FIFO 24 in `qnx/interlock/interlock.c`; `SCHED_SPORADIC` flood in `qnx/gateway/gateway.c`; stall probe pinned with `ThreadCtl(_NTO_TCTL_RUNMASK)` | F9-00..02; [`timing-report.md`](docs/evidence/timing-report.md); the Cell screen's loop panel |
+| **Kernel event tracing** | `tracelogger` under its own type `td_trace_t` and `traceprinter` ([`docs/codelab/step5-tracing.md`](docs/codelab/step5-tracing.md)); analysis by `tools/trace_loop.py` and `tools/trace_slowtick.py` | Raw traces `docs/evidence/traces/*.kev`, analysis `docs/evidence/traces/2026-11-29_trace_analysis.txt` |
+| **Image** | `qnx/image/build-image.sh` (`mkqnximage`, programs baked into a read-only `/system`, autostart) | `make image IMAGE=secure && make boot` |
+
 ## Architecture (trust zones)
 
 ```
@@ -110,6 +145,13 @@ source ~/qnx800/qnxsdp-env.sh
 make image IMAGE=secure && make boot IMAGE=secure     # IMAGE=open|plain for the comparison images
 make test-target                                      # on-target suites C, D, E, F, AI
 python3 tools/replay.py --ssh --out build/replay      # journal timeline + certificates
+make qnx-proof                                        # uname -a + TrueDraw processes, from the target
 ```
 
-Licence: Apache-2.0.
+## How it was built
+
+Developed with Claude Code as an AI pair-programmer; the concept, clinical decisions, safety requirements and reviews are by Ayomide Oluwadare.
+
+## Licence
+
+Apache-2.0 (`LICENSE`). Third-party fonts and libraries, with their licences: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

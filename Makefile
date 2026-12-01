@@ -30,7 +30,7 @@ QNX_BINS   := $(QB)/plant $(QB)/scale_resmgr $(QB)/td_telemetry $(QB)/test_phase
               $(QB)/arm_resmgr $(QB)/interlock $(QB)/rules $(QB)/controller $(QB)/tdctl $(QB)/test_phase_d \
               $(QB)/gateway $(QB)/test_phase_e $(QB)/test_phase_f $(QB)/test_ai $(QB)/test_ilk_loss
 
-.PHONY: all test-host qnx image demo-image boot test-target target judge clean FORCE
+.PHONY: all test-host qnx image demo-image boot test-target target judge qnx-proof clean FORCE
 all: test-host
 
 # ---------- host ----------
@@ -121,6 +121,11 @@ test-target:
 	ssh $(SSH_OPTS) -p $(SSH_PORT) $(TGT) 'sh $(TDIR)/bin/td_start.sh restart && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_c && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_d && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_e && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_phase_f && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_ai && sh $(TDIR)/bin/td_start.sh test $(TDIR)/bin/test_ilk_loss; rc=$$?; if [ $$rc -ne 0 ]; then for f in interlock controller plant arm; do echo "== FAILURE LOG $$f (last 40 lines, before the restart wipes it)"; tail -n 40 /data/var/truedraw/log/$$f.log; done; fi; sh $(TDIR)/bin/td_start.sh restart >/dev/null; exit $$rc'
 
 target: image boot test-target
+
+# For the demo video: QNX version and the running TrueDraw processes, straight from the target (booted with make boot).
+# In the QNX shell itself, type:  uname -a; pidin -f an | grep truedraw
+qnx-proof:
+	@ssh $(SSH_OPTS) -p $(SSH_PORT) $(TGT) 'uname -a; pidin -f an | grep truedraw'
 
 judge:
 	tools/judge.sh

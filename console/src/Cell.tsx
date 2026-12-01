@@ -192,12 +192,12 @@ function LoopPanel({ t, stale, run, busy, readonly }: { t: Telemetry; stale: boo
         <KV k="Period"><Val v={c ? c.period_ns / 1e6 : undefined} unit="ms" stale={stale} w={3} /></KV>
         <KV k="This window" hint={w ? `${w.ticks.toLocaleString("en-GB")} ticks` : undefined}><span className="pair"><Val v={age} unit="s long" stale={stale} /><Val v={w?.overruns} unit="overruns" stale={stale} /></span></KV>
         <KV k="Worst tick"><span className="pair"><Val v={w ? w.max_exec_ns / 1e6 : undefined} unit="ms run" digits={1} stale={stale} /><Val v={w ? w.max_late_ns / 1e6 : undefined} unit="ms late" digits={1} stale={stale} /></span></KV>
-        <KV k="Host paused guest" hint="A priority-60 probe on each virtual CPU saw no CPU time for 2 ms or more: the host (WSL2/Hyper-V, KVM) paused the guest">
+        <KV k="Host paused guest" hint="A priority-60 probe on each virtual CPU saw no CPU time for 2 ms or more: the host machine paused the virtual machine">
           <span className="pair"><Val v={w?.stalls} unit="times" stale={stale} /><Val v={w?.stall_max_ns !== undefined ? w.stall_max_ns / 1e6 : undefined} unit="ms max" digits={1} stale={stale} /></span></KV>
         {w && w.max_exec_ns > 3e6 && <p className="small muted worst">Slowest tick ({words(w.worst_state).toLowerCase()}): {breakdown(w)}</p>}
         <KV k="Since start"><span className="pair"><Val v={c?.ticks} unit="ticks" stale={stale} /><Val v={c?.overruns} unit="overruns" stale={stale} /></span></KV>
         <LogHist h={w?.late_hist ?? c?.late_hist} />
-        <p className="small muted loop-line">Wake-up lateness of the 20 ms SCHED_FIFO loop, log scale. QEMU figures, not hardware guarantees.</p>
+        <p className="small muted loop-line">Wake-up lateness of the 20 ms SCHED_FIFO loop, log scale. Virtual-machine figures, not hardware guarantees.</p>
         <details className="about small">
           <summary>About these numbers</summary>
           <p>Below 1–2 ms, lateness is the target's 1 ms clock tick, not load. Each window starts on a tick boundary when you press Reset window; the since-start totals are never reset, and every closed window is written to the controller log.</p>

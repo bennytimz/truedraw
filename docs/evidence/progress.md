@@ -466,3 +466,25 @@ Append-only. One entry per gate: files changed, commands run, target used, test 
      - The judge now stops with a clear message on a busy port 2222, or when ssh to the booted target fails. Before, it printed an all-NOT-RUN scorecard.
   3. **9dbfe1c, fresh clone: OVERALL PASS, 148 checks.** F1–F9, CORE 47, ILK 10 and POWER 15 all pass; F3-LLM NOT RUN (offline judge). The journal chain verifies (148 records, 17 orders, 8 certificates). All 10 host test programs pass (`runs/2026-11-30_judge_clean_clone_9dbfe1c.txt`).
 - **Still open:** per-gate commit cleanup (would rewrite history: founder's decision); push to GitHub.
+
+## 2026-12-01 — Rules-compliance pass (console naming, third-party notices, README platform and QNX evidence)
+
+- **Console UI has no third-party product names or logos:**
+  - Verify: "Draft with Gemini" became **"Draft with language model"**; the "Asking…" label, the tooltip and the drafter line ("Language model on the host (untrusted), checked by the QNX gateway") are neutral too, and the model id is no longer shown.
+  - Cell: "WSL2/Hyper-V, KVM" became "the host machine"; "QEMU figures" became "Virtual-machine figures". Footer: "QNX 8.0 in a virtual machine".
+  - Action id `f3-gemini` became `f3-llm`.
+  - Bridge (`tools/bridge.py`): the action label is neutral, the raw-output prefix is `F3 drafter=language-model`, and a failed call returns a generic message (details go to the bridge's terminal). The browser now receives only latency and finish reason; the full drafter record (model id, attempts) stays in `build/llm_runs/` on the host.
+  - Checked in headless Chromium: the page text of all five screens, with every disclosure opened and after a live language-model draft, has no match for gemini|google|qemu|wsl|hyper-v|chromium|three.js. No images, logos or favicon exist in `console/public`.
+  - QNX is named, being the platform. Docs and README keep product names where needed.
+- **`THIRD_PARTY_NOTICES.md`:**
+  - Covers the Atkinson Hyperlegible Next and Mono fonts (OFL 1.1; full licence files were already next to the fonts and are copied into `dist/fonts`) and three 0.170.0, react 18.3.1, react-dom 18.3.1 and scheduler 0.23.2 (MIT, texts verbatim from the packages).
+  - The Project Nayuki MIT notice is included as a precaution: `tools/qr.py` is our own encoder but follows its structure.
+  - Also lists what is NOT shipped: build-time tools, QNX SDP (each judge builds the image under their own licence), QEMU, the Python stdlib, and the hosted language model.
+- **README:**
+  - Exact platform, checked on this machine: QNX SDP 8.0.0 (no patchsets), target `QNX truedraw 8.0.0 2026/10/30` x86_64, QEMU 8.2.2 + KVM (2 vCPU, 1 GB), `qcc -Vgcc_ntox86_64` = GCC 12.2.0 (`QNX8.0.0-ra7e8d3cd…`), host Ubuntu 24.04.3 on WSL2.
+  - Step-by-step judge instructions for a free QNX licence.
+  - "Evidence of QNX use": files and functions for message passing, resource managers, secpol, SLM, Power-Safe journal, SCHED_FIFO loop, tracing and the image, with the tests that exercise each. Claims were checked: `/data` and `/system` are qnx6 on the target (`mount`), and `td_supervisor_t` may only `settypeid` to `interlock_t` and `controller_t`.
+  - "How it was built" and a licence section pointing to the notices.
+- **`make qnx-proof`** (for the video) prints `uname -a` and the TrueDraw processes from the target. Inside the QNX shell: `uname -a; pidin -f an | grep truedraw`. Output on the secure image: 7 processes (plant, scale_resmgr, rules, arm_resmgr, slm, interlock, controller). A root `ls -l /dev/arm` is refused (EPERM) by the policy, so it is left out of the video line.
+- **GitHub licence detection:** `gh api repos/bennytimz/truedraw/license` gives `apache-2.0` from `LICENSE` (checked before and after the push).
+- **No target code changed** (`qnx/`, `core/` and `shared/` untouched; the Makefile only gained a target), so `make judge` was not re-run. The last clean-clone result stands (9dbfe1c, 148 checks). Host tests pass. The console builds.
