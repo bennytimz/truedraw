@@ -488,3 +488,8 @@ Append-only. One entry per gate: files changed, commands run, target used, test 
 - **`make qnx-proof`** (for the video) prints `uname -a` and the TrueDraw processes from the target. Inside the QNX shell: `uname -a; pidin -f an | grep truedraw`. Output on the secure image: 7 processes (plant, scale_resmgr, rules, arm_resmgr, slm, interlock, controller). A root `ls -l /dev/arm` is refused (EPERM) by the policy, so it is left out of the video line.
 - **GitHub licence detection:** `gh api repos/bennytimz/truedraw/license` gives `apache-2.0` from `LICENSE` (checked before and after the push).
 - **No target code changed** (`qnx/`, `core/` and `shared/` untouched; the Makefile only gained a target), so `make judge` was not re-run. The last clean-clone result stands (9dbfe1c, 148 checks). Host tests pass. The console builds.
+
+## 2026-12-01 — Final screenshots re-shot after the rules-compliance pass
+
+- `make demo-image` at 8dbf7af (certificate software `8dbf7af`). 13 shots, desktop and phone, taken with `tools/shoot.mjs`, are in `screenshots/2026-12-01_final_8dbf7af/` (see its README for order and conditions). They replace `2026-11-30_final_0ab9eda`, which showed "Draft with Gemini" and remains in git history.
+- Every scripted step reported ok. The F1–F4 and F1b runs, two live language-model drafts (both accepted as unsigned drafts) and two released orders are recorded. Cell loop window during the mid-draw shot: 10 s, 0 overruns.
