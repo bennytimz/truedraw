@@ -30,7 +30,7 @@ fi
 say "host: $(uname -srm); $(qemu-system-x86_64 --version | head -1); QNX_TARGET=$QNX_TARGET; commit $(git describe --always --dirty 2>/dev/null)"
 say "1/6 host unit tests";        make -s test-host 2>&1 | grep -E "RESULT|FAIL|error" | tee -a $LOG
 say "2/6 build + bake secure image"; make -s image IMAGE=secure >> $LOG 2>&1 || { echo "image build failed (see $LOG)"; exit 1; }
-say "3/6 boot QEMU";              make -s boot IMAGE=secure >> $LOG 2>&1 || {
+say "3/6 boot the QNX target";             make -s boot IMAGE=secure >> $LOG 2>&1 || {
     echo "boot failed (see $LOG)"
     # the usual cause: another QEMU (e.g. from a different checkout) already holds the ssh forward port
     command -v ss >/dev/null && ss -ltnp 2>/dev/null | grep -q '127.0.0.1:2222 ' && echo "port 127.0.0.1:2222 is already in use: $(ss -ltnp 2>/dev/null | grep '127.0.0.1:2222 ' | grep -o 'users:.*'). Stop that VM and re-run."

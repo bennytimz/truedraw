@@ -15,8 +15,8 @@ GROUPS = [
     ("CORE", "Resource managers, IPC contract, state machine, permits, rules, gravimetric cross-check, journal",
      [r"C-", r"D-", r"G-", r"R16-", r"F-ACK"]),
     ("ILK", "Interlock killed mid-draw -> controller stops the plant, QUARANTINE; SLM restarts it TRIPPED until operator reset", [r"ILK-"]),
-    ("POWER", "Power cut (QEMU SIGKILL) mid-preparation -> boot into QUARANTINE", [r"PC-"]),
-    ("F3-LLM", "OPTIONAL, online: real Gemini Flash drafts of the F3 text, contained by the QNX gateway (JUDGE_LLM=1)", [r"F3L-"]),
+    ("POWER", "Power cut (virtual machine SIGKILLed) mid-preparation -> boot into QUARANTINE", [r"PC-"]),
+    ("F3-LLM", "OPTIONAL, online: real language-model drafts of the F3 text, contained by the QNX gateway (JUDGE_LLM=1)", [r"F3L-"]),
 ]
 OPTIONAL = ("POWER", "F3-LLM")   # NOT RUN does not fail the scorecard (power cut can be skipped; F3-LLM needs a key and network)
 
