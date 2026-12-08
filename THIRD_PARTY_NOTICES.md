@@ -22,6 +22,26 @@ packages (`console/node_modules/<package>/LICENSE`). The font licence files are 
 - **Python tools:** they use only the Python standard library.
 - **Language model:** the optional drafter calls a hosted language-model API over HTTPS with the user's own key (`.env.local`, not in the repository). No model, SDK or client library is included.
 
+## Demo video (`tools/video/`): voice, music and tools
+
+The demo video (`build/video/truedraw_demo.mp4`, not in the repository) is produced by the scripts in `tools/video/`.
+None of the components below is in the repository or in the console; they are installed locally (`build/video/venv`,
+`tools/video/node_modules`) only to make the video.
+
+| Component | Version | How it is used | Licence |
+|---|---|---|---|
+| **Kokoro-82M** text-to-speech model (hexgrad), ONNX export `kokoro-v1.0.onnx` and `voices-v1.0.bin` | v1.0 | the voice-over: one voice (`af_heart`), generated locally on the laptop by `tools/video/tts.py` | Apache-2.0 (model card of hexgrad/Kokoro-82M) |
+| kokoro-onnx (thewh1teagle) | 0.6.1 | Python runtime for the Kokoro model | MIT |
+| eSpeak NG, via espeakng-loader and phonemizer-fork | 0.2.4 (loader) | turns the script into phonemes for Kokoro; a separate program called at build time, not distributed | GPL-3.0 (eSpeak NG); its output is not covered |
+| ONNX Runtime | 1.32.0 | runs the voice model | MIT |
+| faster-whisper with the `small.en` Whisper model | 1.2.1 | checks the voice-over's pronunciation and times the burned-in captions; nothing it produces is shown except caption timing | MIT (library and model) |
+| playwright-core | 1.49.1 | drives the console in a browser to record the footage (`tools/video/capture.mjs`) | Apache-2.0 |
+| FFmpeg | system package | encodes and mixes the video | LGPL/GPL (system tool, not distributed) |
+
+- **Music:** the ambient pad is original, synthesised from sine partials and filtered noise by `tools/video/music.py`. No
+  samples, loops or downloaded music are used.
+- **Typeface in the video:** Atkinson Hyperlegible Next and Mono (OFL 1.1, below), converted from the console's WOFF2 files.
+
 ## Atkinson Hyperlegible Next and Atkinson Hyperlegible Mono — SIL Open Font License 1.1
 
 The full licence texts, with each family's copyright notice, are in `console/public/fonts/OFL-atkinson-hyperlegible-next.txt`

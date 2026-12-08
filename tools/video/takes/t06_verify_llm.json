@@ -1,0 +1,43 @@
+{
+ "w": 1280,
+ "h": 1500,
+ "forceDpr": 1.5,
+ "url": "http://127.0.0.1:8080/#verify",
+ "steps": [
+  {
+   "api": [
+    "clear-faults",
+    "ack",
+    "prep-cell",
+    "ack",
+    "prep-cell",
+    "reset-loop-stats"
+   ],
+   "until": "S().ctrl && S().ctrl.state === 'IDLE' && !S().ctrl.order && S().ilk && S().ilk.state === 'INHIBITED'",
+   "after": 2000
+  },
+  {
+   "goto": "#verify",
+   "wait": 3000
+  },
+  {
+   "rec": true,
+   "wait": 1500
+  },
+  {
+   "mark": "click",
+   "click": "Draft with language model"
+  },
+  {
+   "waitGone": "Asking",
+   "mark": "answer",
+   "max": 300
+  },
+  {
+   "wait": 8000
+  },
+  {
+   "rec": false
+  }
+ ]
+}

@@ -1,0 +1,25 @@
+{
+ "w": 1920,
+ "h": 1080,
+ "url": "http://127.0.0.1:8080/#cell/3d",
+ "steps": [
+  {
+   "style": ".twin{position:fixed!important;left:0!important;right:0!important;bottom:0!important;top:44px!important;z-index:9999!important;margin:0!important;border-radius:0!important;width:100vw!important;height:calc(100vh - 44px)!important} .twin canvas{width:100vw!important;height:calc(100vh - 44px)!important} .twin-top,.twin-hud,.twin-foot{display:none!important}",
+   "wait": 800
+  },
+  {
+   "click": "Overview",
+   "wait": 1500
+  },
+  {
+   "rec": true
+  },
+  {
+   "until": "S().ctrl && S().ctrl.state === 'QUARANTINE'",
+   "after": 5000
+  },
+  {
+   "rec": false
+  }
+ ]
+}

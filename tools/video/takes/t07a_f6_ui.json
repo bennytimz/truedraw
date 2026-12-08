@@ -1,0 +1,51 @@
+{
+ "w": 1280,
+ "h": 1500,
+ "forceDpr": 1.5,
+ "url": "http://127.0.0.1:8080/#fault-lab",
+ "steps": [
+  {
+   "api": [
+    "clear-faults",
+    "ack",
+    "prep-cell",
+    "ack",
+    "prep-cell",
+    "reset-loop-stats"
+   ],
+   "until": "S().ctrl && S().ctrl.state === 'IDLE' && !S().ctrl.order && S().ilk && S().ilk.state === 'INHIBITED'",
+   "after": 2000
+  },
+  {
+   "goto": "#fault-lab",
+   "wait": 6000
+  },
+  {
+   "rec": true,
+   "wait": 1000
+  },
+  {
+   "mark": "start",
+   "click": [
+    "1  Start order",
+    1
+   ]
+  },
+  {
+   "until": "S().ctrl && S().ctrl.state === 'DRAW' && S().arm && S().arm.syringe_ul > 8000",
+   "after": 1500
+  },
+  {
+   "mark": "kill",
+   "click": "2  Kill controller"
+  },
+  {
+   "until": "S().ctrl && S().ctrl.state === 'QUARANTINE'",
+   "mark": "quarantine",
+   "after": 6000
+  },
+  {
+   "rec": false
+  }
+ ]
+}

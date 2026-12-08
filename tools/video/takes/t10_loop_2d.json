@@ -1,0 +1,34 @@
+{
+ "w": 1280,
+ "h": 1300,
+ "forceDpr": 1.5,
+ "url": "http://127.0.0.1:8080/#cell/2d",
+ "steps": [
+  {
+   "api": [
+    "clear-faults",
+    "ack",
+    "prep-cell",
+    "ack",
+    "prep-cell",
+    "reset-loop-stats"
+   ],
+   "until": "S().ctrl && S().ctrl.state === 'IDLE' && !S().ctrl.order && S().ilk && S().ilk.state === 'INHIBITED'",
+   "after": 2000
+  },
+  {
+   "goto": "#cell/2d",
+   "api": [
+    "reset-loop-stats"
+   ],
+   "wait": 30000
+  },
+  {
+   "rec": true,
+   "wait": 7000
+  },
+  {
+   "rec": false
+  }
+ ]
+}

@@ -493,3 +493,31 @@ Append-only. One entry per gate: files changed, commands run, target used, test 
 
 - `make demo-image` at 8dbf7af (certificate software `8dbf7af`). 13 shots, desktop and phone, taken with `tools/shoot.mjs`, are in `screenshots/2026-12-01_final_8dbf7af/` (see its README for order and conditions). They replace `2026-11-30_final_0ab9eda`, which showed "Draft with Gemini" and remains in git history.
 - Every scripted step reported ok. The F1–F4 and F1b runs, two live language-model drafts (both accepted as unsigned drafts) and two released orders are recorded. Cell loop window during the mid-draw shot: 10 s, 0 overruns.
+
+## 2026-12-08 — Demo video produced; three clean-clone `make judge` runs of 1389d64
+
+- **Video:** `build/video/truedraw_demo.mp4` (not in git), 1080p30, about 2:57. It was made entirely by the tooling in
+  `tools/video/` (see its README). All footage comes from the clean demo image `make demo-image` at 143af4f
+  (certificates show software 143af4f):
+  - **Console:** Playwright driving Chromium on the laptop GPU (WSLg d3d12), with frames from the browser's screencast. Desktop is 1280 CSS px at 1.5x; phone is 390 px at 2.5x.
+  - **Terminals:** real recordings with timestamps (`rec_cmd.py`, `rec_file.py`), rendered as large-font terminal video.
+  - **Voice:** Kokoro-82M (`af_heart`), generated locally.
+  - **Music:** an original synthesised pad.
+  - **Captions:** burned in, timed with faster-whisper.
+  - **Licences:** in `THIRD_PARTY_NOTICES.md`.
+- **Honesty choices in the video:**
+  - Boot lines that name the emulated firmware and devices are left out.
+  - The 52 s language-model wait is cut and labelled.
+  - The judge run is time-lapsed and labelled.
+  - The loop histogram is from a window with only the 2D view running.
+  - Loop figures from windows where the 3D view rendered are never shown.
+- **Wording change for the video (1389d64):** the judge and scorecard text no longer name third-party products. Wording only; no target code changed.
+- **Clean-clone `make judge` of 1389d64, three runs:**
+  1. **FAIL, POWER 14/15 (PC-DRAW-0)** while this laptop was also synthesising audio and transcribing speech. The order went to SAFE_STOP before the planned power cut. It still booted into QUARANTINE with the chain verified and no motion.
+  2. **FAIL, F6 8/9 (F6-08)** while the console bridge was still streaming telemetry over ssh from the judge's VM. The next normal order after the F6 recovery ended in SAFE_STOP instead of RELEASED. The trip reason was not captured.
+  3. **OVERALL PASS, 148 checks** with the laptop idle. All suites pass; the journal holds 149 records and the chain verifies.
+
+  Files: `runs/2026-12-08_judge_clean_clone_1389d64_run{1_fail_hostload,2_fail_bridge,3_pass}.txt`. Both failures are the
+  known host-load trip class (`phase-d-intermittent.md`): they fail safe, but they fail the test.
+- **Open:** capture the trip reason when a normal order trips under host load, and decide whether the judge should
+  refuse to start while another client holds the target's telemetry.

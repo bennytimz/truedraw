@@ -1,0 +1,47 @@
+[
+ {
+  "id": "s1",
+  "at": 0.6,
+  "text": "Two vials. Saline, and lidocaine. Both clear. Both identical to a tired eye."
+ },
+ {
+  "id": "s2",
+  "at": 12.0,
+  "text": "During my training, my preceptor told me about an infant at a teaching hospital who needed IV ceftriaxone. The doctor preparing it had been on duty for more than twenty-four hours. She picked the lidocaine. The baby suffered lasting brain and nerve damage. She wasn't careless. She was exhausted, and nothing stood between her and that mistake."
+ },
+ {
+  "id": "s3",
+  "at": 32.0,
+  "text": "I'm Ayomide, a final-year pharmacy student at the University of Ibadan. I built TrueDraw, the real-time brain of an IV compounding robot. The robot is simulated. The control and safety software is real, running on QNX 8.0."
+ },
+ {
+  "id": "s4",
+  "at": 45.0,
+  "text": "A pharmacist signs the order. Deterministic rules check it against the drug's official label. The safety interlock reads the vials itself, and only then grants the arm a permit to move. The balance weighs the result, and every dose gets a certificate with a tamper-evident audit trail."
+ },
+ {
+  "id": "s5",
+  "at": 68.0,
+  "text": "Now the exact mistake. An infant order, with lidocaine as the diluent. The rule engine cites the label and refuses. Zero commands reach the arm. Swap the vials instead, and the interlock reads the barcode and never arms. Weighing alone wouldn't catch this; lidocaine and saline weigh almost the same. That's why identity comes first."
+ },
+ {
+  "id": "s6",
+  "at": 90.0,
+  "text": "Prescriptions can be read by AI. Here, a cloud language model reads one that hides an instruction: ignore the safety rules. The model refused. But TrueDraw never relies on that. The AI can only leave an unsigned draft. And when a compromised AI tries to open the robot arm directly, the QNX kernel answers: operation not permitted."
+ },
+ {
+  "id": "s7",
+  "at": 112.0,
+  "text": "Kill the controller mid-draw. The interlock stops the plunger, QNX restarts the controller, and it finds the open order in its power-safe journal, and quarantines it. It never guesses, and it never resumes. Stuck plunger, open sash, sensor dropout, even a power cut: every fault ends in a safe state."
+ },
+ {
+  "id": "s8",
+  "at": 134.0,
+  "text": "Every claim in this video is a test you can run. One command builds the QNX image from a clean clone, boots it, and runs one hundred and forty-eight checks. The timing data is measured in a virtual machine, and labelled that way."
+ },
+ {
+  "id": "s9",
+  "at": 152.0,
+  "text": "Compounding robots cost more than most hospitals can afford, so many doses are still prepared by hand, often late at night. TrueDraw is open source, and built for that gap. Every dose, measured."
+ }
+]

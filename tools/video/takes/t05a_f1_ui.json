@@ -1,0 +1,55 @@
+{
+ "w": 1280,
+ "h": 1500,
+ "forceDpr": 1.5,
+ "url": "http://127.0.0.1:8080/#fault-lab",
+ "steps": [
+  {
+   "api": [
+    "clear-faults",
+    "ack",
+    "prep-cell",
+    "ack",
+    "prep-cell",
+    "reset-loop-stats"
+   ],
+   "until": "S().ctrl && S().ctrl.state === 'IDLE' && !S().ctrl.order && S().ilk && S().ilk.state === 'INHIBITED'",
+   "after": 2000
+  },
+  {
+   "goto": "#fault-lab",
+   "wait": 3000
+  },
+  {
+   "rec": true,
+   "wait": 1500
+  },
+  {
+   "mark": "f1",
+   "click": [
+    "Run",
+    0
+   ],
+   "wait": 7000
+  },
+  {
+   "mark": "raw",
+   "click": [
+    "Raw output",
+    0
+   ],
+   "wait": 5000
+  },
+  {
+   "mark": "f1b",
+   "click": [
+    "Run",
+    1
+   ],
+   "wait": 12000
+  },
+  {
+   "rec": false
+  }
+ ]
+}

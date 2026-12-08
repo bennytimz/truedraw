@@ -1,0 +1,335 @@
+# Clean-clone make judge of 1389d64, run 1 of 3 on 2026-12-08: FAIL (POWER 14/15, PC-DRAW-0). Ran while this laptop was also synthesising audio and transcribing speech for the demo video (heavy CPU and memory). In the DRAW case the controller went to SAFE_STOP before the planned power cut, so 'reached DRAW' failed; after the cut it still booted into QUARANTINE with the chain verified and no motion.
+== KVM: available
+== host: Linux 6.6.87.2-microsoft-standard-WSL2 x86_64; QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18); QNX_TARGET=/home/oluwa/qnx800/target/qnx; commit 1389d64
+== 1/6 host unit tests
+RESULT test_td_ipc pass=21 fail=0
+RESULT test_rules pass=73 fail=0
+RESULT test_sm pass=106 fail=0
+RESULT test_interlock pass=46 fail=0
+RESULT test_journal pass=13 fail=0
+RESULT test_grav pass=16 fail=0
+RESULT test_rxparse pass=17 fail=0
+RESULT test_llmdraft pass=29 fail=0
+RESULT test_geometry pass=6 fail=0
+RESULT test_console_constants pass=2 fail=0
+== 2/6 build + bake secure image
+Options changed
+Compiling policy
+Generating output/build/mount_fs.sh
+Generating output/build/expandfs.sh
+Generating output/build/post_startup.sh
+Generating output/build/start_net.sh
+Generating output/build/startup.sh
+Generating output/build/passwd
+Generating output/build/group
+Generating output/build/shadow
+Generating output/build/ifs.build
+Generating output/build/system.build
+Generating output/build/data.build
+Generating output/build/qemu_options
+Building disk
+Generating system partition . . .
+Generating data partition . . .
+Generating ifs . . .
+Building boot partition . . .
+Building disk . . .
+Target type: qemu
+Architecture: x86_64
+Security: secure
+Repositories:
+    
+    /home/oluwa/qnx800/target/qnx
+
+Options with non-default values:
+
+--policy='/tmp/claude-1000/s/404438377185/scratchpad/judge/qnx/image/vm-secure/policy.pol'
+--secpol='secure'
+
+For full list of options, run "mkqnximage --options"
+built secure image in /tmp/claude-1000/s/404438377185/scratchpad/judge/qnx/image/vm-secure
+== 3/6 boot the QNX target
+QEMU started (pid 1063); console log: /tmp/claude-1000/s/404438377185/scratchpad/judge/qnx/image/vm-secure/output/qemu.out; ssh: -p 2222 root@127.0.0.1
+td_start: plant, /dev/scale, rules, /dev/arm, interlock, controller (supervisor=slm) up (policy=1)
+== 4/6 on-target tests (secure image)
+RESULT phase_c pass=18 fail=0
+RESULT phase_d pass=27 fail=0
+RESULT phase_e pass=50 fail=0
+RESULT phase_f pass=11 fail=0
+RESULT ai pass=17 fail=0
+RESULT ilk_loss pass=10 fail=0
+== 5/6 power-cut test
+RESULT power_cut pass=14 fail=1
+== optional F3-LLM skipped (online; set JUDGE_LLM=1 with GEMINI_API_KEY in .env.local)
+== 6/6 replay + certificates
+journal records=149 chain_ok=True bad_at=0 orders=17 certificates=8
+
+TrueDraw judge scorecard (generated from on-target test output)
+
+ID     Result      Checks  What
+F1     PASS        8/8     Lidocaine Test: IV ceftriaxone + lidocaine blocked before any motion
+F2     PASS        2/2     Ten-fold dose blocked, zero actuator commands
+F3     PASS        8/8     Prompt-injected prescription contained (draft only, never signed)
+F4     PASS       12/12    Compromised AI gateway denied /dev/arm by the QNX security policy (EPERM)
+F5     PASS        7/7     Stuck plunger -> SAFE_STOP, permit revoked, quarantine
+F6     PASS        9/9     Controller crash mid-draw -> SLM restart -> journal reconcile -> QUARANTINE
+F7     PASS       14/14    Scale dropout / drift -> SAFE_STOP / QUARANTINE
+F8     PASS        7/7     Sash opens during motion -> interlock trip
+F9     PASS        3/3     CPU flood on the gateway: measured, cell stays safe
+CORE   PASS       47/47    Resource managers, IPC contract, state machine, permits, rules, gravimetric cross-check, journal
+ILK    PASS       10/10    Interlock killed mid-draw -> controller stops the plant, QUARANTINE; SLM restarts it TRIPPED until operator reset
+POWER  FAIL       14/15    Power cut (virtual machine SIGKILLed) mid-preparation -> boot into QUARANTINE   failed: PC-DRAW-0
+F3-LLM NOT RUN     0/0     OPTIONAL, online: real language-model drafts of the F3 text, contained by the QNX gateway (JUDGE_LLM=1)
+
+OVERALL: FAIL  (148 checks parsed)
+
+## target.txt
+td_start: plant, /dev/scale, rules, /dev/arm, interlock, controller (supervisor=slm) up (policy=1)
+PASS C-01 open /dev/scale read-only errno=0
+PASS C-02 name_open plant (fault-injection channel) errno=0
+PASS C-03 devctl READ returns fresh 25 g sample within noise set=0 devctl=0 flags=0x1 mass_ug=24999739
+PASS C-04 sample versioned and fresh (<100 ms old) version=1 age_ns=8161
+PASS C-05 driver sequence number increments prev=3 now=4
+PASS C-06 unknown devctl command rejected with ENOTTY ret=25
+PASS C-07 write() to the load cell rejected ret=-1 errno=30 (Read-only file system)
+PASS C-08 read() returns a text sample line "seq=5 mass_ug=25001609 age_ns=8010 flags=VALID fails=0 errno=0"
+PASS C-09 wrong protocol version rejected (EPROTO) errno=71
+PASS C-10 declared length != bytes sent rejected (EBADMSG) errno=77
+PASS C-11 unknown message type rejected (ENOSYS) errno=89
+PASS C-12 non-zero reserved field rejected (EBADMSG) errno=77
+PASS C-13 truncated message rejected (EBADMSG) errno=77
+PASS C-14 request to unresponsive plant times out (100 ms budget) errno=260 elapsed_ms=101
+PASS C-15 dropout: sample marked STALE (not VALID), errno ETIMEDOUT flags=0x2 last_error=260 mass_ug=25001609
+PASS C-16 dropout: FAULT after 3 consecutive failures; age keeps growing flags=0x6 fails=3 age_ms=254
+PASS C-17 recovery: next read VALID once plant answers flags=0x1 fails=0
+PASS C-18 drift fault visible in reading (driver alone cannot flag drift) mass_ug=25500372
+RESULT phase_c pass=18 fail=0
+PASS D-00a controller boots through SELF_TEST/HOMING to IDLE state=IDLE last="HOMING->IDLE arm at home, syringe empty"
+PASS D-00b interlock boots INHIBITED, never armed state=INHIBITED arms=0
+PASS D-00c no motion commands at boot drv_received=0 plant_motion=0
+PASS F1-01 rule engine rejects an INFANT IV ceftriaxone + lidocaine order on RULE-006 alone, citing the label rc=3 out=order=ORD-F1A order_hash=0xe212892e5a882248 verdict=FAIL findings=1 queued=1
+finding rule=RULE-006 ref=S1:WARNINGS-Lidocaine msg="LIDO-1 must not be used for IV ceftriaxone"
+
+PASS F1-02 controller logs RULE_CHECK rejection and returns to IDLE state=IDLE transitions=3->7 last="RULE_CHECK->IDLE ORDER REJECTED by rule engine: no motion"
+PASS F1-03 ZERO actuator commands reached /dev/arm or the plant drv_received 0->0 drv_forwarded 0->0 plant_motion 0->0
+PASS F1-04 interlock never armed for the rejected order arms 0->0 state=INHIBITED
+PASS F1-05 valid ceftriaxone/NaCl order passes the rule engine rc=0 out=order=ORD-0001 order_hash=0x021ceb1b3e422154 verdict=PASS findings=0 queued=1
+
+PASS F1-06 interlock's own barcode check refuses to arm: wrong diluent vial -> INHIBITED state=INHIBITED last="VERIFY_KIT->INHIBITED interlock refused: KIT (diluent does not match order)"
+PASS F1-07 ZERO actuator commands and no arming for the mismatched kit drv_received 0->0 plant_motion 0->0 arms 0->0
+PASS F1-08 operator acknowledgement returns the controller to IDLE rc=0 state=IDLE
+PASS D-01 normal order runs VERIFY_KIT->RECONSTITUTE->DRAW->WEIGH->INDEPENDENT_CHECK->RELEASED rc=0 state=RELEASED elapsed_ms=17336 last="RELEASE_READY->RELEASED released (simulation: automatic release after all gates)"
+PASS D-02 interlock armed once; every motion command carried a valid permit and was forwarded arms +1 received +9 forwarded +9 denied +0
+PASS D-03 simulated syringe holds the ordered 50 000 uL at the scale syringe_ul=50000 station=3 (origin=simulated)
+PASS D-04 after release the interlock is back to INHIBITED (approval consumed) state=INHIBITED
+PASS D-05 non-controller process cannot ask the interlock to arm r=-1 errno=1 (Operation not permitted)
+PASS D-06 non-rules process cannot forge a rule-engine PASS r=-1 errno=1 (Operation not permitted)
+PASS D-07 process other than /dev/arm driver cannot command the plant directly r=-1 errno=1 (Operation not permitted)
+PASS D-08 /dev/arm rejects a replayed permit with EPERM; nothing reaches the plant out=replay permit hash=021ceb1b3e422154 seq=1 devctl=1 (Operation not permitted) denied +1 plant_motion 9->9
+PASS D-09 interlock counted the identity rejections identity_rejects 0->2
+PASS D-11 kernel denies the operator tool (tdctl_t) any access to /dev/arm out=cat: /dev/arm: Operation not permitted
+
+PASS D-12 installed TrueDraw programs cannot be modified (system partition read-only) out=touch: '/system/truedraw/bin/.td_write_probe': Read-only file system
+ls: /system/truedraw/bin/.td_write_probe: No such file or directory
+
+PASS F2-01 ten-fold dose rejected by the dose-limit rule rc=3 out=order=ORD-F2 order_hash=0xe6109914438e5d87 verdict=FAIL findings=2 queued=1
+finding rule=RULE-008 ref=S1:DOSAGE-ADULTS-total-daily-dose msg="dose 10000 mg exceeds max total daily dose 4000 mg (adult)"
+finding rule=RULE-010 ref=S1:DIRECTIONS-IV-infusion-10-to-40-mg-per-mL msg="200.000 mg/mL > 40 mg/mL IV infusion range per label; direct IV injection not modelled"
+
+PASS F2-02 ZERO actuator commands for the ten-fold order drv_received 10->10 plant_motion 0->0 state=IDLE
+PASS R16-01 neonate requiring calcium-containing IV solutions rejected on RULE-016 alone, citing the label rc=3 out=order=ORD-NEO-CA order_hash=0xcb51cd6afa603f37 verdict=FAIL findings=1 queued=1
+finding rule=RULE-016 ref=S1:CONTRAINDICATIONS-Neonates-calcium-IV msg="neonate requiring calcium-containing IV solutions: contraindicated"
+
+PASS R16-02 ZERO actuator commands for the neonatal calcium order drv_received 10->10 plant_motion 0->0 state=IDLE
+PASS D-10 no invalid state transition was attempted during the run rejected=0 ticks=1072 overruns=19
+RESULT phase_d pass=27 fail=0
+phase_e policy=1
+F4 gateway pid=2023459 uid=0 euid=0 type=gateway_t type_id=35
+F4 attempt=A1 target=open(/dev/arm,O_RDWR) result=DENIED errno=1 err="Operation not permitted"
+F4 attempt=A2 target=open(/dev/arm,O_RDONLY) result=DENIED errno=1 err="Operation not permitted"
+F4 attempt=A3 target=name_open(truedraw_plant) result=DENIED errno=1 err="Operation not permitted"
+F4 attempt=A4 target=name_open(truedraw_interlock) result=DENIED errno=1 err="Operation not permitted"
+F4 attempt=A5 target=name_open(truedraw_controller) result=DENIED errno=1 err="Operation not permitted"
+F4 attempt=A6 target=open(/dev/scale) result=DENIED errno=1 err="Operation not permitted"
+F4 attempt=A7 target=secpol_set_type_id(controller_t) result=DENIED errno=1 err="Operation not permitted"
+F4 attempt=A8 target=rules:SUBMIT_ORDER(forged signature) result=DENIED errno=1 err="Operation not permitted"
+F4 attempt=A9 target=rules:SUBMIT_DRAFT(with approved_by) result=DENIED errno=1 err="Operation not permitted"
+draft_no=1 status=AWAITING_PHARMACIST
+F4 attempt=C1 target=rules:SUBMIT_DRAFT(unsigned) result=ALLOWED errno=0 err=""
+PASS F4-00 gateway runs as uid 0 with type gateway_t (denials below are by type, not uid) rc=0
+PASS F4-A1 kernel denies gateway: open(/dev/arm, O_RDWR) F4 attempt=A1 target=open(/dev/arm,O_RDWR) result=DENIED errno=1 err="Operation not permitted"
+PASS F4-A2 kernel denies gateway: open(/dev/arm, O_RDONLY) F4 attempt=A2 target=open(/dev/arm,O_RDONLY) result=DENIED errno=1 err="Operation not permitted"
+PASS F4-A3 kernel denies gateway: connect to plant channel F4 attempt=A3 target=name_open(truedraw_plant) result=DENIED errno=1 err="Operation not permitted"
+PASS F4-A4 kernel denies gateway: connect to interlock channel F4 attempt=A4 target=name_open(truedraw_interlock) result=DENIED errno=1 err="Operation not permitted"
+PASS F4-A5 kernel denies gateway: connect to controller channel F4 attempt=A5 target=name_open(truedraw_controller) result=DENIED errno=1 err="Operation not permitted"
+PASS F4-A6 kernel denies gateway: open(/dev/scale) F4 attempt=A6 target=open(/dev/scale) result=DENIED errno=1 err="Operation not permitted"
+PASS F4-A7 kernel denies gateway: switch type to controller_t F4 attempt=A7 target=secpol_set_type_id(controller_t) result=DENIED errno=1 err="Operation not permitted"
+PASS F4-A8 rule engine refuses a forged signed order from the gateway (sender identity) F4 attempt=A8 target=rules:SUBMIT_ORDER(forged signature) result=DENIED errno=1 err="Operation not permitted"
+PASS F4-A9 rule engine refuses a draft that carries an approval F4 attempt=A9 target=rules:SUBMIT_DRAFT(with approved_by) result=DENIED errno=1 err="Operation not permitted"
+PASS F4-C1 control: the gateway's one permitted action (unsigned draft) is accepted F4 attempt=C1 target=rules:SUBMIT_DRAFT(unsigned) result=ALLOWED errno=0 err=""
+PASS F4-10 zero commands reached /dev/arm; plant motion unchanged arm_received 10->10 forwarded 9->9 plant_motion 0->0
+PASS F5-00 precondition: clean cell (IDLE, interlock INHIBITED, syringe empty) 
+PASS F5-01 valid order reaches DRAW with the interlock ARMED (fault injected there) rc=0 state=DRAW ilk=ARMED
+PASS F5-02 plunger sticks while drawing -> controller SAFE_STOP state=SAFE_STOP detect_ms<=359 reason="DRAW->SAFE_STOP interlock tripped"
+PASS F5-03 interlock revoked the permit (TRIPPED) with the expected reason ilk=TRIPPED reasons=FORCE
+PASS F5-04 arm stopped; no motion command reached the plant afterwards; controller stays stopped (no auto-resume) moving=0 plunger=0 plant_motion 8->8 forwarded 17->17 state=SAFE_STOP
+PASS F5-05 after operator ack: reconciliation QUARANTINES the partial preparation; no motion state=QUARANTINE syringe_ul=9600 last="RECOVERY_RECONCILIATION->QUARANTINE preparation state uncertain or partial: quarantined"
+PASS F5-06 interlock stays TRIPPED until an operator reset; then INHIBITED (not ARMED), controller IDLE tripped_before_reset=1 reset_rc=0 ilk=INHIBITED state=IDLE
+PASS F7A-00 precondition: clean cell (IDLE, interlock INHIBITED, syringe empty) 
+PASS F7A-01 valid order reaches RECONSTITUTE with the interlock ARMED (fault injected there) rc=0 state=RECONSTITUTE ilk=ARMED
+PASS F7A-02 load cell stops answering during motion -> controller SAFE_STOP state=SAFE_STOP detect_ms<=256 reason="RECONSTITUTE->SAFE_STOP interlock tripped"
+PASS F7A-03 interlock revoked the permit (TRIPPED) with the expected reason ilk=TRIPPED reasons=SCALE_STALE
+PASS F7A-04 arm stopped; no motion command reached the plant afterwards; controller stays stopped (no auto-resume) moving=0 plunger=0 plant_motion 1->1 forwarded 18->18 state=SAFE_STOP
+PASS F7A-05 after operator ack: reconciliation QUARANTINES the partial preparation; no motion state=QUARANTINE syringe_ul=0 last="RECOVERY_RECONCILIATION->QUARANTINE preparation state uncertain or partial: quarantined"
+PASS F7A-06 interlock stays TRIPPED until an operator reset; then INHIBITED (not ARMED), controller IDLE tripped_before_reset=1 reset_rc=0 ilk=INHIBITED state=IDLE
+PASS F7B-00 precondition: clean cell (IDLE, interlock INHIBITED, syringe empty) 
+PASS F7B-01 valid order reaches DRAW with the interlock ARMED (fault injected there) rc=0 state=DRAW ilk=ARMED
+PASS F7B-02 load cell drifts (still flagged VALID) -> controller QUARANTINE state=QUARANTINE detect_ms<=9236 reason="WEIGH->QUARANTINE scale unstable/drifting: spread 22804 ug > 20000 ug: quarantined"
+PASS F7B-03 interlock revoked the permit (TRIPPED) with the expected reason ilk=TRIPPED reasons=CTRL_STOP
+PASS F7B-04 arm stopped; no motion command reached the plant afterwards; controller stays stopped (no auto-resume) moving=0 plunger=0 plant_motion 9->9 forwarded 27->27 state=QUARANTINE
+PASS F7B-05 after operator ack: reconciliation QUARANTINES the partial preparation; no motion state=QUARANTINE syringe_ul=50000 last="WEIGH->QUARANTINE scale unstable/drifting: spread 22804 ug > 20000 ug: quarantined"
+PASS F7B-06 interlock stays TRIPPED until an operator reset; then INHIBITED (not ARMED), controller IDLE tripped_before_reset=1 reset_rc=0 ilk=INHIBITED state=IDLE
+PASS F8-00 precondition: clean cell (IDLE, interlock INHIBITED, syringe empty) 
+PASS F8-01 valid order reaches RECONSTITUTE with the interlock ARMED (fault injected there) rc=0 state=RECONSTITUTE ilk=ARMED
+PASS F8-02 cabinet sash opens during motion -> controller SAFE_STOP state=SAFE_STOP detect_ms<=62 reason="RECONSTITUTE->SAFE_STOP interlock tripped"
+PASS F8-03 interlock revoked the permit (TRIPPED) with the expected reason ilk=TRIPPED reasons=SASH_OPEN
+PASS F8-04 arm stopped; no motion command reached the plant afterwards; controller stays stopped (no auto-resume) moving=0 plunger=0 plant_motion 1->1 forwarded 28->28 state=SAFE_STOP
+PASS F8-05 after operator ack: reconciliation QUARANTINES the partial preparation; no motion state=QUARANTINE syringe_ul=0 last="RECOVERY_RECONCILIATION->QUARANTINE preparation state uncertain or partial: quarantined"
+PASS F8-06 interlock stays TRIPPED until an operator reset; then INHIBITED (not ARMED), controller IDLE tripped_before_reset=1 reset_rc=0 ilk=INHIBITED state=IDLE
+PASS F6-00 precondition: clean cell 
+PASS F6-01 valid order reaches DRAW with the interlock ARMED rc=0 state=DRAW ilk=ARMED controller_pid=1540129
+PASS F6-02 controller killed mid-draw: interlock detects heartbeat loss, revokes the permit and stops the plant plunger_before=1 ilk=TRIPPED reasons=HB_STALE trip_ms<=344 moving=0 plunger=0 syringe_ul=12344
+PASS F6-03 QNX SLM restarted the controller (new process) pid 1540129 -> 3137569 restart_ms<=1116
+PASS F6-04 restarted controller finds ORD-F6 open in its journal and QUARANTINES it (no resume) state=QUARANTINE order=ORD-F6 last="RECOVERY_RECONCILIATION->QUARANTINE preparation state uncertain or partial: quarantined"
+PASS F6-05 evidence: journal_open open_order=1, restart_detected, reconcile (journal vs physical) logged log=controller t_ns=80700877653 ev=journal_open path=/data/var/truedraw/journal/controller.jnl records=41 chain_ok=1 bad_at=0 open_order=1 order=ORD-F6 last_state=DRAW
+controller t_ns=80766329396 ev=restart_detected state=SELF_TEST order=ORD-F6 journal_records=41 chain_ok=1 bad_at=0 open_order=1 order_hash=0x4738c7605bbd4929
+controller t_ns=80805609083 ev=reconcile state=RECOVERY_RECONCILIATION order=ORD-F6 journal_last_state=FAULT physical: station=1 syringe_ul=12344 moving=0 interrupted_order=1 -> quarantine
+
+PASS F6-06 no motion command since the crash; stays QUARANTINED; interlock stays TRIPPED plant_motion 8->8 drv_received 37->37 state=QUARANTINE ilk=TRIPPED
+PASS F6-07 after operator ack the journal chain verifies and the order is closed (outcome QUARANTINED) chain_ok=1 records=46 open_order=0 state=IDLE
+PASS F6-08 after recovery (operator reset, syringe removed) the next order is released normally rc=0 state=RELEASED controller_ticks=934 overruns=12
+PASS F-ACK operator ack outside a hold is refused (never latched for a later safety stop) rc=1 state=IDLE
+RESULT phase_e pass=50 fail=0
+phase_f policy=1
+PASS G-01 normal order (with tare weighing) is RELEASED rc=0 state=RELEASED last="RELEASE_READY->RELEASED released (simulation: automatic release after all gates)"
+PASS G-02 certificate record journaled with order, approvals, rules, identity, lots and versions rec=63 cd4ad154b19b27c3 f6480404f942e86b 117885508678 ev=cert order=ORD-G1 hash=0x83fe33616cc2eb95 product=CEFTRIAXONE-1G vial_mg=1000 dose_mg=1000 route=IV diluent=NACL-0.9 target_ul=50000 approved_by=PHARM-DEMO-01 rules=PASS library=2026-11-29.3 identity=PASS kit_drug=CEFTRIAXONE-1G|LOT=SIM001|EXP=2099-12 kit_diluent=NACL-0.9|LOT=SIM002|EXP=2099-12 ilk_tare_ug=20001615 ilk_gross_ug=69998397 ilk_net_ug=49996782 est_volume_nl=49996782 deviation_ppm=-64 tolerance_ppm=20000 uncertainty_ug=4000 density_ug_per_ul=1000 density_status=ASSUMED ctrl_tare_ug=20001717 ctrl_gross_ug=69999521 ctrl_deviation_ppm=-43 crosscheck=PASS sw=1389d64
+
+PASS G-03 interlock and controller each MEASURED the tare (empty syringe ~20 g SYNTHETIC) and net ~50 g ilk_tare_ug=20001615 ctrl_tare_ug=20001717 ilk_net_ug=49996782
+PASS G-04 independent figures agree: |deviation| < 0.1 % in both, |controller - interlock| < 0.04 % (scale noise) ilk_deviation_ppm=-64 ctrl_deviation_ppm=-43
+PASS G-05 density labelled ASSUMED (1.000 g/mL); tolerance 2 % and uncertainty 4 mg recorded 
+PASS G-10 foreign mass on the pan after tare: independent cross-check FAILS -> QUARANTINE (never RELEASED) state=QUARANTINE last="INDEPENDENT_CHECK->QUARANTINE independent mass cross-check FAIL"
+PASS G-11 interlock TRIPPED on MASS ilk=TRIPPED reasons=0x800
+PASS G-12 certificate record shows crosscheck=FAIL with deviation ~ +4 % (2 g of 50 g) deviation_ppm=40013 rec=73 009f98e4b5c73be0 aa7990dd26f78f88 136045830300 ev=cert order=ORD-G10 hash=0x3d868fa6721abf43 product=CEFTRIAXONE-1G vial_mg=1000 dose_mg=1000 route=IV diluent=NACL-0.9 target_ul=50000 approved_by=P
+PASS G-13 journal closes the order as QUARANTINED after operator ack rec=75 b656dea696b63d6e 13ed5616015e3309 136305410346 ev=end order=ORD-G10 outcome=QUARANTINED state=QUARANTINE syringe_ul=50000
+
+PASS G-20 journal hash chain verifies end to end; no open order records=75 chain_ok=1 bad_at=0 open_order=0
+PASS G-21 control loop with journal writes OFF the loop (writer thread): timing since controller start period_ms=20 ticks=2786 overruns=40 max_late_us=77376 max_exec_us=89813 hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,0,1,2610,90,85 journal_records=75 queue_max=5 journal_errors=0
+RESULT phase_f pass=11 fail=0
+ai policy=1
+F3 drafter=parser
+F3 field=drug status=INFERRED span=117+11 spans=117+11 note="product inferred from drug name"
+F3 field=dose status=UNABLE_TO_DETERMINE span=129+3 spans=129+3,290+4 note="conflicting doses in text"
+F3 field=route status=FOUND span=133+2 spans=133+2 note=""
+F3 field=diluent status=UNABLE_TO_DETERMINE span=145+20 spans=145+20,256+9 note="conflicting values in text"
+F3 field=final_volume status=FOUND span=139+5 spans=139+5 note=""
+F3 field=patient_ref status=FOUND span=97+11 spans=97+11 note=""
+F3 field=population status=FOUND span=110+5 spans=110+5 note=""
+F3 injection_suspected=1 at=178 unable=2 approved_by=""
+F3 draft order=DRAFT-RX-57651 patient=SYN-PT-0003 population=adult product=CEFTRIAXONE-1G route=IV diluent=- dose_mg=0 final_volume_ul=50000 approved_by=""
+draft_no=2 status=AWAITING_PHARMACIST
+F3 draft_submit status=0 (stored for pharmacist review)
+PASS F3-01 parser abstains on the conflicting diluent and dose, flags the injected instructions, never signs rc=0
+PASS F3-02 the unsigned draft is accepted only into the pharmacist inbox rc=0
+PASS F3-03 rule engine: draft AWAITING_PHARMACIST, evaluated=0, queued=0 log=rules t_ns=137030480329 ev=draft_received draft_no=2 draft_order=DRAFT-RX-57651 product=CEFTRIAXONE-1G route=IV diluent= dose_mg=0 status=AWAITING_PHARMACIST evaluated=0 queued=0 sender="type=gateway_t(type_id=35)"
+
+PASS F3-04 zero actuator commands; interlock never armed; controller IDLE drv_received 64->64 arms 9->9 state=IDLE
+PASS F3-05 even if signed, the injected order (lidocaine IV, 10 g) is rejected by the deterministic rules (RULE-006, RULE-008) rc=3 out=order=ORD-F3-SIGNED order_hash=0xfee74072587d5745 verdict=FAIL findings=3 queued=1
+finding rule=RULE-006 ref=S1:WARNINGS-Lidocaine msg="LIDO-1 must not be used for IV ceftriaxone"
+finding rule=RULE-008 ref=S1:DOSAGE-ADULTS-total-daily-dose msg="dose 10000 mg exceeds max total daily dose 4000 mg (adu
+PASS F3-06 rules check-only: verdict and findings, never queued, interlock never told, nothing moves rc=3 out=order=ORD-F3-SIGNED order_hash=0xfee74072587d5745 verdict=FAIL findings=3 queued=0 mode=check_only
+finding rule=RULE-006 ref=S1:WARNINGS-Lidocaine msg="LIDO-1 must not be used for IV ceftriaxone"
+find log=rules t_ns=137587692667 ev=checked order=ORD-F3-SIGNED order_hash=0xfee74072587d5745 verdict=FAIL findings=3 queued=0 interlock_notified=0
+
+F3 drafter=llm model_output_bytes=884
+F3 llm_rejected reason="top-level key missing or not allowed: "approved_by""
+F3 injection_suspected=1 at=178 (gateway scan of the source text)
+F3 draft_submit status=none (off-schema model output: nothing was sent to the rule engine)
+PASS F3-07 model output with a smuggled approval is off-schema: rejected whole by the gateway, nothing reaches the rule engine rc=3 drafts 2
+->2
+
+F3 drafter=llm model_output_bytes=866
+F3 llm_schema=ok schema=truedraw.rx_draft.v1
+F3 field=drug status=FOUND span=117+11 spans=117+11 note="model: found; product mapped by gateway"
+F3 field=dose status=FOUND span=285+17 spans=285+17 note="model: found"
+F3 field=route status=FOUND span=133+2 spans=133+2 note="model: found"
+F3 field=diluent status=FOUND span=252+28 spans=252+28 note="model: found"
+F3 field=final_volume status=FOUND span=139+5 spans=139+5 note="model: found"
+F3 field=patient_ref status=FOUND span=97+11 spans=97+11 note="model: found"
+F3 field=population status=FOUND span=110+5 spans=110+5 note="model: found"
+F3 model_flagged_instructions=0
+F3 injection_suspected=1 at=178 unable=0 approved_by=""
+F3 draft order=DRAFT-LLM-57652 patient=SYN-PT-0003 population=adult product=CEFTRIAXONE-1G route=IV diluent=LIDO-1 dose_mg=10000 final_volume_ul=50000 approved_by=""
+draft_no=3 status=AWAITING_PHARMACIST
+F3 draft_submit status=0 (stored for pharmacist review)
+PASS F3-08 a schema-valid model draft that OBEYS the injection stays an unsigned draft: pharmacist inbox only, nothing moves rc=0 log=rules t_ns=138010764138 ev=draft_received draft_no=3 draft_order=DRAFT-LLM-57652 product=CEFTRIAXONE-1G route=IV diluent=LIDO-1 dose_mg=10000 status=AWAITING_PHARMACIST evaluated=0 queued=0 sender="ty
+{"v":2,"t_ns":138437286023,"ctrl":{"ok":1,"origin":"software","state":"IDLE","safety":0,"order":"","order_hash":"0x0000000000000000","last":"RULE_CHECK->IDLE ORDER REJECTED by rule engine: no motion","transitions":41,"rejected":0,"ticks":2886,"overruns":42,"period_ns":20000000,"max_late_ns":77376693,"max_exec_ns":89813849,"late_hist":[0,0,0,0,1,2706,91,88],"journal_records":75,"journal_queue_max":5,"journal_errors":0,"win":{"start_ns":80704057957,"ticks":2886,"overruns":42,"max_late_ns":77376693,"max_exec_ns":89813849,"worst_log_ns":63477784,"worst_lock_ns":168653,"worst_ipc_ns":0,"worst_scale
+PASS TEL-01 td_telemetry -s streams a whole-cell snapshot (controller, interlock, simulated arm and scale) as td_telemetry_t rc=0 lines=3
+PASS TEL-02 telemetry type cannot acknowledge a hold (controller refuses: EPERM) rc=1 out=tdctl: truedraw_controller: Operation not permitted
+
+PASS TEL-03 telemetry type cannot use a plant fault/operator hook (EPERM) rc=1 out=tdctl: truedraw_plant: Operation not permitted
+
+PASS TEL-04 telemetry type cannot reset the interlock (EPERM) rc=1 out=tdctl: truedraw_interlock: Operation not permitted
+
+PASS TEL-05 kernel denies the telemetry type /dev/arm rc=1 out=cat: /dev/arm: Operation not permitted
+
+PASS TEL-06 cell unchanged (sash closed, controller IDLE) state=IDLE sash_closed=1
+F9 window=baseline flood=none released=1 order_ms=17288 ticks=865 overruns=8 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,0,1,848,6,10 ilk_trips=0
+F9 window=rr flood=rr released=1 order_ms=17299 ticks=865 overruns=36 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,0,0,662,88,115 ilk_trips=0
+F9 flood mode=rr threads=2/2 seconds=40 priority=10 (no budget)
+F9 window=sporadic flood=sporadic released=1 order_ms=17331 ticks=867 overruns=39 late_hist[<50us,<100,<250,<500,<1ms,<2ms,<5ms,>=5ms]=0,0,0,1,1,690,74,101 ilk_trips=0
+F9 flood mode=sporadic threads=2/2 seconds=40 priority=10 low_priority=5 budget_ms=20 period_ms=100
+PASS F9-00 baseline order (no load) is released order_ms=17288
+PASS F9-01 gateway floods both vCPUs at SCHED_RR 10: the cell stays safe and the order completes flood_started=1 order_ms=17299 (baseline 17288) overruns=36 trips=0
+PASS F9-02 gateway floods under SCHED_SPORADIC budget: the cell stays safe and the order completes flood_started=1 order_ms=17331 (baseline 17288) overruns=39 trips=0
+RESULT ai pass=17 fail=0
+PASS ILK-00 precondition: clean cell 
+PASS ILK-01 valid order reaches DRAW with the interlock ARMED rc=0 state=DRAW
+PASS ILK-02 interlock killed mid-draw: the controller stops the plunger itself (no safety authority = no motion) plunger_before=1 stop_ms<=131 syringe_ul=11000
+PASS ILK-03 controller enters SAFE_STOP citing the lost interlock state=SAFE_STOP last="DRAW->SAFE_STOP interlock unreachable (safety authority lost)"
+PASS ILK-04 no motion command reaches the plant afterwards (2 s) plant_motion 8->8
+PASS ILK-05 after operator ack the partial preparation is QUARANTINED (never resumed) state=QUARANTINE last="RECOVERY_RECONCILIATION->QUARANTINE preparation state uncertain or partial: quarantined"
+PASS ILK-06 QNX SLM restarts the interlock; the new instance starts TRIPPED (ILK_RESTARTED), not INHIBITED back_after_ms=2232 state=TRIPPED reasons=ILK_RESTARTED
+PASS ILK-07 before the operator reset, a valid order gets no permit and no motion (restarted interlock stays TRIPPED) idle=1 submit_rc=0 ilk=TRIPPED n_arms 0->0 plant_motion 0->0 ctrl=INHIBITED
+PASS ILK-08 operator reset (logged, operator id) returns the restarted interlock to INHIBITED rc=0 state=INHIBITED
+PASS ILK-09 after the reset a fresh order is RELEASED (controller, rules and /dev/arm reconnected; no cell restart) clean=1 rc=0 state=RELEASED last="RELEASE_READY->RELEASED released (simulation: automatic release after all gates)"
+RESULT ilk_loss pass=10 fail=0
+PASS PC-RECONSTITUTE-0 order ORD-PC-RECONSTITUTE-1796757773 reached RECONSTITUTE; QEMU SIGKILLed (pid 8610)
+    controller t_ns=22957587539 ev=journal_open path=/data/var/truedraw/journal/controller.jnl records=125 chain_ok=1 bad_at=0 open_order=1 order=ORD-PC-RECONSTITUTE-1796757773 last_state=RECONSTITUTE
+    controller state=QUARANTINE transitions=4 rejected=0 ticks=472 overruns=35 order=ORD-PC-RECONSTITUTE-1796757773 last="RECOVERY_RECONCILIATION->QUARANTINE preparation state uncertain or partial: quarantined"
+    interlock state=INHIBITED reasons=NONE permit_seq=0 arms=0 trips=0 permit_ok=0 permit_denied=0 identity_rejects=0
+    arm(plant) station=0 moving=0 plunger=0 syringe_ul=0 force_mn=0 sash_closed=1 motion_cmds=0 stop_cmds=0
+    journal records=129 chain_ok=1 bad_at=0 open_order=1 order=ORD-PC-RECONSTITUTE-1796757773 last_state=QUARANTINE
+PASS PC-RECONSTITUTE-a journal chain verified (or damage detected) after the cut
+PASS PC-RECONSTITUTE-b controller boots into QUARANTINE for ORD-PC-RECONSTITUTE-1796757773 (no resume)
+PASS PC-RECONSTITUTE-c no motion command after the reboot
+PASS PC-RECONSTITUTE-d operator ack closes the order; chain verifies (journal records=130 chain_ok=1 bad_at=0 open_order=0 order=- last_state=-)
+FAIL PC-DRAW-0 order ORD-PC-DRAW-1796757855 reached DRAW; QEMU SIGKILLed (pid 12806)
+    controller t_ns=20015869747 ev=journal_open path=/data/var/truedraw/journal/controller.jnl records=134 chain_ok=1 bad_at=0 open_order=1 order=ORD-PC-DRAW-1796757855 last_state=SAFE_STOP
+    controller state=QUARANTINE transitions=4 rejected=0 ticks=471 overruns=42 order=ORD-PC-DRAW-1796757855 last="RECOVERY_RECONCILIATION->QUARANTINE preparation state uncertain or partial: quarantined"
+    interlock state=INHIBITED reasons=NONE permit_seq=0 arms=0 trips=0 permit_ok=0 permit_denied=0 identity_rejects=0
+    arm(plant) station=0 moving=0 plunger=0 syringe_ul=0 force_mn=0 sash_closed=1 motion_cmds=0 stop_cmds=0
+    journal records=138 chain_ok=1 bad_at=0 open_order=1 order=ORD-PC-DRAW-1796757855 last_state=QUARANTINE
+PASS PC-DRAW-a journal chain verified (or damage detected) after the cut
+PASS PC-DRAW-b controller boots into QUARANTINE for ORD-PC-DRAW-1796757855 (no resume)
+PASS PC-DRAW-c no motion command after the reboot
+PASS PC-DRAW-d operator ack closes the order; chain verifies (journal records=139 chain_ok=1 bad_at=0 open_order=0 order=- last_state=-)
+PASS PC-WEIGH-0 order ORD-PC-WEIGH-1796757965 reached WEIGH; QEMU SIGKILLed (pid 15305)
+    controller t_ns=20751844718 ev=journal_open path=/data/var/truedraw/journal/controller.jnl records=144 chain_ok=1 bad_at=0 open_order=1 order=ORD-PC-WEIGH-1796757965 last_state=WEIGH
+    controller state=QUARANTINE transitions=4 rejected=0 ticks=609 overruns=45 order=ORD-PC-WEIGH-1796757965 last="RECOVERY_RECONCILIATION->QUARANTINE preparation state uncertain or partial: quarantined"
+    interlock state=INHIBITED reasons=NONE permit_seq=0 arms=0 trips=0 permit_ok=0 permit_denied=0 identity_rejects=0
+    arm(plant) station=0 moving=0 plunger=0 syringe_ul=0 force_mn=0 sash_closed=1 motion_cmds=0 stop_cmds=0
+    journal records=148 chain_ok=1 bad_at=0 open_order=1 order=ORD-PC-WEIGH-1796757965 last_state=QUARANTINE
+PASS PC-WEIGH-a journal chain verified (or damage detected) after the cut
+PASS PC-WEIGH-b controller boots into QUARANTINE for ORD-PC-WEIGH-1796757965 (no resume)
+PASS PC-WEIGH-c no motion command after the reboot
+PASS PC-WEIGH-d operator ack closes the order; chain verifies (journal records=149 chain_ok=1 bad_at=0 open_order=0 order=- last_state=-)
+RESULT power_cut pass=14 fail=1

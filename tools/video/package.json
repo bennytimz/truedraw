@@ -1,0 +1,7 @@
+{
+  "name": "truedraw-video",
+  "private": true,
+  "description": "Demo-video capture tooling (not shipped): Playwright drives the console, frames come from the browser's screencast.",
+  "type": "module",
+  "dependencies": { "playwright-core": "1.49.1" }
+}

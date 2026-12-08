@@ -1,0 +1,47 @@
+{
+ "w": 390,
+ "h": 844,
+ "forceDpr": 2.5,
+ "mobile": true,
+ "url": "http://127.0.0.1:8080/#cell",
+ "steps": [
+  {
+   "api": [
+    "clear-faults",
+    "ack",
+    "prep-cell",
+    "ack",
+    "prep-cell",
+    "reset-loop-stats"
+   ],
+   "until": "S().ctrl && S().ctrl.state === 'IDLE' && !S().ctrl.order && S().ilk && S().ilk.state === 'INHIBITED'",
+   "after": 2000
+  },
+  {
+   "goto": "#cell",
+   "wait": 3000
+  },
+  {
+   "rec": true,
+   "wait": 1500
+  },
+  {
+   "api": [
+    "order-normal"
+   ],
+   "mark": "submit"
+  },
+  {
+   "until": "S().ctrl && S().ctrl.state === 'RELEASED'",
+   "mark": "released",
+   "after": 2500
+  },
+  {
+   "goto": "#certificate-replay",
+   "wait": 6000
+  },
+  {
+   "rec": false
+  }
+ ]
+}

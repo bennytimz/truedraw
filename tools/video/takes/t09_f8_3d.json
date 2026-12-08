@@ -1,0 +1,51 @@
+{
+ "w": 1920,
+ "h": 1080,
+ "url": "http://127.0.0.1:8080/#cell/3d",
+ "steps": [
+  {
+   "api": [
+    "clear-faults",
+    "ack",
+    "prep-cell",
+    "ack",
+    "prep-cell",
+    "reset-loop-stats"
+   ],
+   "until": "S().ctrl && S().ctrl.state === 'IDLE' && !S().ctrl.order && S().ilk && S().ilk.state === 'INHIBITED'",
+   "after": 2000
+  },
+  {
+   "style": ".twin{position:fixed!important;left:0!important;right:0!important;bottom:0!important;top:44px!important;z-index:9999!important;margin:0!important;border-radius:0!important;width:100vw!important;height:calc(100vh - 44px)!important} .twin canvas{width:100vw!important;height:calc(100vh - 44px)!important} .twin-top,.twin-hud,.twin-foot{display:none!important}",
+   "wait": 800
+  },
+  {
+   "click": "Overview",
+   "wait": 1500
+  },
+  {
+   "rec": true
+  },
+  {
+   "api": [
+    "order-normal"
+   ]
+  },
+  {
+   "until": "S().ctrl && S().ctrl.state === 'DRAW' && S().arm && S().arm.syringe_ul > 8000",
+   "after": 1000
+  },
+  {
+   "mark": "sash",
+   "api": [
+    "f8-sash-open"
+   ]
+  },
+  {
+   "wait": 7000
+  },
+  {
+   "rec": false
+  }
+ ]
+}
